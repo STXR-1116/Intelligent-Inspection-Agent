@@ -1,0 +1,19 @@
+{
+ "note": "Credits for the photographs in this folder: photos.mjs credits prints the footer block for the ones the pages use.",
+ "photos": [
+  {
+   "file": "photo-f9436500-960.webp",
+   "files": [
+    "photo-f9436500-500.webp",
+    "photo-f9436500-960.webp"
+   ],
+   "id": "f9436500",
+   "alt": "Modern warehouse with pallet rack storage system",
+   "by": "Axisadman",
+   "licence": "CC BY-SA 3.0",
+   "licenceUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+   "page": "https://commons.wikimedia.org/wiki/File:Modern_warehouse_with_pallet_rack_storage_system.jpg",
+   "source": "Wikimedia Commons"
+  }
+ ]
+}

@@ -1,0 +1,212 @@
+:root {
+  /* =========================================================================
+     Claude Warm Editorial Color System + Strict Operational Color Discipline
+     Warm Alabaster Neutrals + Terracotta Clay (<= 1 Primary CTA per Screen)
+     Deep Charcoal (#1F1E1D) Utility Actions + Pure Vision Semantics (Red/Green/Amber)
+     Verified WCAG AA+ Contrast (>= 5.0:1 across all text tokens)
+     ========================================================================= */
+
+  /* Surface & Canvas Hierarchy */
+  --bg-canvas: #faf9f5;
+  --bg-canvas-alpha: rgba(250, 249, 245, 0.93);
+  --bg-canvas-fade: rgba(250, 249, 245, 0);
+  --bg-sidebar: #f3f1ea;
+  --bg-surface: #ffffff;
+  --bg-surface-glass: rgba(255, 255, 255, 0.93);
+  --bg-surface-hover: #fffdfa;
+  --bg-subtle: #efece3;
+  --bg-subtle-hover: #e6e2d6;
+  --bg-workspace: #fcfbf8;
+  --bg-media: #161514;
+  --bg-code: #1d1c1a;
+  --bg-code-head: #272522;
+  --bg-tooltip: #1f1e1d;
+  --ink-tooltip: #faf9f5;
+  --bg-brand-tint: linear-gradient(135deg, #fbf7f2 0%, #ffffff 72%);
+  --bg-card-latest: linear-gradient(180deg, #fcf8f4 0%, #ffffff 50%);
+  --bg-gt-rail: #eff6f2;
+  --border-gt-rail: #cfe5d9;
+  --bg-wrong-strip: #fdf4f4;
+  --border-wrong-strip: #f0c9cd;
+  --grid-line: #ebe7de;
+
+  /* Hairlines & Structural Borders */
+  --border-hairline: #e5e2d9;
+  --border-strong: #d2cec2;
+  --border-focus: #a9a293;
+
+  /* Typography Ink Hierarchy (Verified >= 5.0:1 WCAG AA on #FFF, #FAF9F5, #F3F1EA) */
+  --ink-primary: #1f1e1d;
+  --ink-secondary: #524f49;
+  --ink-muted: #67635b;
+  --ink-on-dark: #faf9f5;
+
+  /* Signature Terracotta Clay Brand Accent (Strictly Budgeted <= 1 Primary CTA/Screen) */
+  --accent: #c96442;
+  --accent-hover: #b45333;
+  --accent-soft: #f8ebe6;
+  --accent-border: #e7c2b5;
+  --accent-rgb: 201, 100, 66;
+
+  /* Deep Charcoal Utility Action (Claude / Vercel Style Secondary Solid CTA) */
+  --action-dark: #1f1e1d;
+  --action-dark-hover: #353330;
+  --action-dark-ink: #faf9f5;
+
+  /* Operational Vision Semantics — Purely Reserved for Alert / GT / Right / Wrong */
+  --danger: #c82333;
+  --danger-soft: #fcecee;
+  --danger-border: #eebbc1;
+
+  --warning: #b0640b;
+  --warning-soft: #fbf3e3;
+  --warning-border: #e8cea0;
+
+  --success: #1f7a54;
+  --success-soft: #eaf5ef;
+  --success-border: #b4dcc8;
+
+  --ignore: #3b6084;
+  --ignore-soft: #ecf2f8;
+  --ignore-border: #b9cee2;
+
+  /* Typography */
+  --font-serif: 'Newsreader', 'Noto Serif SC', Georgia, serif;
+  --font-sans: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Radii & Elevation */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-pill: 999px;
+
+  --shadow-subtle: 0 1px 2px rgba(31, 30, 29, 0.04);
+  --shadow-card: 0 2px 8px rgba(31, 30, 29, 0.05), 0 1px 2px rgba(31, 30, 29, 0.03);
+  --shadow-composer: 0 4px 20px rgba(31, 30, 29, 0.06), 0 1px 3px rgba(31, 30, 29, 0.04);
+  --shadow-float: 0 12px 36px rgba(20, 19, 18, 0.14);
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  color-scheme: light;
+}
+
+/* =========================================================================
+   Claude Warm Obsidian Dark Mode (Night-Shift Control Room Mode)
+   Warm Charcoal Surfaces + Luminous Terracotta + Pure Alert Semantics
+   ========================================================================= */
+[data-theme='dark'] {
+  --bg-canvas: #171614;
+  --bg-canvas-alpha: rgba(23, 22, 20, 0.94);
+  --bg-canvas-fade: rgba(23, 22, 20, 0);
+  --bg-sidebar: #1d1b19;
+  --bg-surface: #23211e;
+  --bg-surface-glass: rgba(35, 33, 30, 0.92);
+  --bg-surface-hover: #2b2925;
+  --bg-subtle: #2b2925;
+  --bg-subtle-hover: #35322d;
+  --bg-workspace: #1a1917;
+  --bg-media: #0f0e0d;
+  --bg-code: #141311;
+  --bg-code-head: #1f1d1a;
+  --bg-tooltip: #11100f;
+  --ink-tooltip: #f5f2eb;
+  --bg-brand-tint: linear-gradient(135deg, rgba(222, 121, 86, 0.12) 0%, #23211e 72%);
+  --bg-card-latest: linear-gradient(180deg, rgba(222, 121, 86, 0.11) 0%, #23211e 52%);
+  --bg-gt-rail: #172620;
+  --border-gt-rail: #28463a;
+  --bg-wrong-strip: rgba(235, 91, 102, 0.12);
+  --border-wrong-strip: rgba(235, 91, 102, 0.34);
+  --grid-line: #322f2a;
+
+  --border-hairline: #34312c;
+  --border-strong: #47433c;
+  --border-focus: #7c7569;
+
+  --ink-primary: #f4f1ea;
+  --ink-secondary: #beb8ac;
+  --ink-muted: #969084;
+  --ink-on-dark: #f4f1ea;
+
+  --accent: #de7956;
+  --accent-hover: #cf6744;
+  --accent-soft: rgba(222, 121, 86, 0.16);
+  --accent-border: rgba(222, 121, 86, 0.38);
+  --accent-rgb: 222, 121, 86;
+
+  --action-dark: #f2efe8;
+  --action-dark-hover: #ffffff;
+  --action-dark-ink: #171614;
+
+  --danger: #f06570;
+  --danger-soft: rgba(240, 101, 112, 0.15);
+  --danger-border: rgba(240, 101, 112, 0.38);
+
+  --warning: #eba43c;
+  --warning-soft: rgba(235, 164, 60, 0.15);
+  --warning-border: rgba(235, 164, 60, 0.38);
+
+  --success: #39c28b;
+  --success-soft: rgba(57, 194, 139, 0.15);
+  --success-border: rgba(57, 194, 139, 0.38);
+
+  --ignore: #6fa4d8;
+  --ignore-soft: rgba(111, 164, 216, 0.16);
+  --ignore-border: rgba(111, 164, 216, 0.38);
+
+  --shadow-subtle: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.22);
+  --shadow-composer: 0 6px 24px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.24);
+  --shadow-float: 0 16px 40px rgba(0, 0, 0, 0.56);
+
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button,
+input,
+textarea,
+select {
+  font-family: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
