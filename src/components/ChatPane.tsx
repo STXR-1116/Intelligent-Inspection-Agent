@@ -879,8 +879,7 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
                           <div className="artifact-callout-title">
                             <GitBranch size={15} style={{ color: 'var(--accent)' }} />
                             <span>
-                              报警规则 Workflow ({msg.workflowCard.version}) ·{' '}
-                              {msg.workflowCard.nodeCount} 节点
+                              报警规则 Workflow ({msg.workflowCard.version}) · 多节点编排
                             </span>
                           </div>
                           <div className="artifact-callout-sub">{msg.workflowCard.summary}</div>

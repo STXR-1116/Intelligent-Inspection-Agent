@@ -89,6 +89,9 @@
   --shadow-float: 0 12px 36px rgba(20, 19, 18, 0.14);
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --scrollbar-thumb: rgba(82, 79, 73, 0.16);
+  --scrollbar-thumb-hover: rgba(82, 79, 73, 0.34);
+  --scrollbar-thumb-active: rgba(201, 100, 66, 0.56);
   color-scheme: light;
 }
 
@@ -159,6 +162,9 @@
   --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.22);
   --shadow-composer: 0 6px 24px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.24);
   --shadow-float: 0 16px 40px rgba(0, 0, 0, 0.56);
+  --scrollbar-thumb: rgba(244, 241, 234, 0.15);
+  --scrollbar-thumb-hover: rgba(244, 241, 234, 0.32);
+  --scrollbar-thumb-active: rgba(222, 121, 86, 0.58);
 
   color-scheme: dark;
 }
@@ -199,6 +205,65 @@ button {
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* =========================================================================
+   Global Sleek Minimalist Scrollbars (Replaces Clunky Native Windows Bars)
+   Transparent track, slim floating pill thumb, smooth hover, Light & Dark
+   ========================================================================= */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background-clip: content-box;
+  transition: background-color 160ms ease;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+*::-webkit-scrollbar-thumb:active {
+  background-color: var(--scrollbar-thumb-active);
+}
+
+*::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Dark code & terminal surfaces always get crisp translucent warm-white thumbs */
+.code-block::-webkit-scrollbar-thumb,
+.deploy-code-pre::-webkit-scrollbar-thumb,
+.logs-raw-editor::-webkit-scrollbar-thumb,
+.md-code-block pre::-webkit-scrollbar-thumb {
+  background-color: rgba(244, 241, 234, 0.2);
+}
+
+.code-block::-webkit-scrollbar-thumb:hover,
+.deploy-code-pre::-webkit-scrollbar-thumb:hover,
+.logs-raw-editor::-webkit-scrollbar-thumb:hover,
+.md-code-block pre::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(244, 241, 234, 0.38);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -333,7 +333,7 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
           <div className="wf-canvas-overlay-meta">
             <span className="wf-version-badge">
               <span className={`wf-live-dot ${isPlaying ? 'running' : ''}`} />
-              <span>Workflow {task.workflowVersion} · 6 节点只读编排视图</span>
+              <span>Workflow {task.workflowVersion} · 多节点只读编排视图</span>
             </span>
             <span className="coord-mono wf-frame-badge">FRAME #{frameCounter}</span>
           </div>

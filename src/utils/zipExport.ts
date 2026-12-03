@@ -237,7 +237,7 @@ services:
 本离线交付压缩包由 **智能巡检Agent** 自动生成，可直接用于本地容器 / 边缘设备部署。
 
 ## 包含文件
-- \`workflow.json\`：完整的 6 节点有向无环图编排定义与参数
+- \`workflow.json\`：完整的多节点有向无环图编排定义与参数
 - \`rules.yaml\`：人类可读的巡检报警规则配置清单
 - \`roi_annotations.json\`：经确认的警戒区、目标示例与忽略区域归一化坐标
 - \`test_verification_report.json\`：测试视频验证区间、置信度与人工复核报告

@@ -39,9 +39,11 @@ import {
 interface SidebarProps {
   tasks: TaskItem[];
   activeTaskId: string | null;
+  isNewTaskActive?: boolean;
   currentUser: CurrentUser;
   collapsed: boolean;
   theme: 'light' | 'dark';
+  onGoHome: () => void;
   onToggleTheme: () => void;
   onToggleCollapse: () => void;
   onSelectTask: (taskId: string) => void;
@@ -69,9 +71,11 @@ const GROUP_OPTIONS: Array<{
 export const Sidebar: React.FC<SidebarProps> = ({
   tasks,
   activeTaskId,
+  isNewTaskActive = false,
   currentUser,
   collapsed,
   theme,
+  onGoHome,
   onToggleTheme,
   onToggleCollapse,
   onSelectTask,
@@ -258,12 +262,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <aside className={`sidebar ${collapsed ? 'collapsed' : ''}`} aria-label="任务导航栏">
       <div className="sidebar-header">
         {!collapsed && (
-          <div className="brand-lockup">
+          <button
+            type="button"
+            className="brand-lockup brand-home-btn"
+            onClick={onGoHome}
+            title="返回欢迎首页"
+          >
             <div className="brand-mark" aria-hidden="true">
               <Radar size={16} />
             </div>
             <span className="brand-name">智能巡检Agent</span>
-          </div>
+          </button>
         )}
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
           {!collapsed && (
@@ -292,7 +301,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className="sidebar-actions">
         <button
           type="button"
-          className={`new-task-btn ${activeTaskId === null ? 'active' : ''}`}
+          className={`new-task-btn ${isNewTaskActive ? 'active' : ''}`}
           onClick={onNewTask}
           title="新建智能巡检任务"
         >

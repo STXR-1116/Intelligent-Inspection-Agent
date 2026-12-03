@@ -35,6 +35,7 @@ import {
 import { exportWorkflowZip, formatSec } from './utils/zipExport';
 import { DEMO_USERS, TASK_STATUS_META } from './utils/taskStatus';
 import { Sidebar } from './components/Sidebar';
+import { WelcomeHome } from './components/WelcomeHome';
 import { NewTaskEmptyState } from './components/NewTaskEmptyState';
 import { ChatPane, type StreamingReplyState } from './components/ChatPane';
 import { EvaluationReviewWorkspace } from './components/EvaluationReviewWorkspace';
@@ -88,7 +89,9 @@ export const App: React.FC = () => {
   const [builtInCategories, setBuiltInCategories] = useState<string[]>(
     DEFAULT_BUILT_IN_CATEGORIES
   );
-  const [activeTaskId, setActiveTaskId] = useState<string | null>(INITIAL_TASKS[0].id);
+  const [mainView, setMainView] = useState<'welcome' | 'new_task' | 'task'>('welcome');
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [newTaskPresetId, setNewTaskPresetId] = useState<string | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
@@ -157,7 +160,12 @@ export const App: React.FC = () => {
   const [toast, setToast] = useState<{ title: string; detail: string } | null>(null);
 
   const currentUser = DEMO_USERS[userRole];
-  const activeTask = tasks.find((t) => t.id === activeTaskId) ?? null;
+  const visibleTasks =
+    userRole === 'admin'
+      ? tasks
+      : tasks.filter((t) => t.creatorId === currentUser.id);
+  const activeTask =
+    mainView === 'task' ? tasks.find((t) => t.id === activeTaskId) ?? null : null;
 
   const showToast = (title: string, detail: string) => {
     setToast({ title, detail });
@@ -180,6 +188,7 @@ export const App: React.FC = () => {
       if (current && current.creatorId !== nextUser.id) {
         const ownFirst = tasks.find((t) => t.creatorId === nextUser.id);
         setActiveTaskId(ownFirst?.id ?? null);
+        if (!ownFirst) setMainView('welcome');
       }
     }
 
@@ -208,6 +217,7 @@ export const App: React.FC = () => {
           ? remaining[0]
           : remaining.find((t) => t.creatorId === currentUser.id);
       setActiveTaskId(visibleNext?.id ?? null);
+      if (!visibleNext) setMainView('welcome');
     }
     if (target) {
       showToast('已删除任务', `「${target.title}」已从任务列表中移除`);
@@ -255,6 +265,7 @@ export const App: React.FC = () => {
     };
     setTasks((prev) => [copy, ...prev]);
     setActiveTaskId(copyId);
+    setMainView('task');
     showToast('已创建任务副本', `「${copy.title}」已加入列表（未开始）`);
   };
 
@@ -278,6 +289,7 @@ export const App: React.FC = () => {
 
   const handleSelectTask = (taskId: string) => {
     setActiveTaskId(taskId);
+    setMainView('task');
     const target = tasks.find((t) => t.id === taskId);
     if (!target) return;
     setWorkspaceOpen(true);
@@ -412,7 +424,7 @@ export const App: React.FC = () => {
         {
           id: `${newId}-s4`,
           title: '编排可执行 Workflow',
-          detail: '生成 6 节点检测、过滤与 VLM 复核图',
+          detail: '生成多节点检测、过滤与 VLM 复核图',
           status: 'pending',
         },
         {
@@ -582,6 +594,8 @@ export const App: React.FC = () => {
 
     setTasks((prev) => [newTask, ...prev]);
     setActiveTaskId(newId);
+    setMainView('task');
+    setNewTaskPresetId(null);
     setWorkspaceOpen(true);
     setActiveTab('workflow');
     showToast('新任务创建成功', `已进入「${payload.title}」的 Agent 规则对话工作台`);
@@ -660,7 +674,7 @@ export const App: React.FC = () => {
           status: 'done',
         },
         {
-          title: '编排 6 节点视觉巡检 Workflow',
+          title: '编排多节点视觉巡检 Workflow',
           detail: `已结合规则参数与 ${activeTask.annotations.length} 处标注区域生成可执行编排图。`,
           status: 'done',
         },
@@ -738,7 +752,7 @@ export const App: React.FC = () => {
           status: 'done',
         },
         {
-          title: `编排 6 节点报警 Workflow (${nextVersion})`,
+          title: `编排多节点报警 Workflow (${nextVersion})`,
           detail: '已完成检测模型、ROI 过滤、时序停留状态机、VLM 复核与证据推送串联。',
           status: 'done',
         },
@@ -1025,13 +1039,13 @@ export const App: React.FC = () => {
         },
       ];
     } else if (isExportAsk) {
-      fullText = `当前任务的 **Workflow (${taskSnapshot.workflowVersion})** 已全部就绪，包含 6 节点编排图 JSON、\`rules.yaml\`、ROI 标注坐标与测试报告。你可以直接点击右上角的 **导出 Workflow** 按钮打包下载 \`.zip\` 成果包。`;
+      fullText = `当前任务的 **Workflow (${taskSnapshot.workflowVersion})** 已全部就绪，包含多节点编排图 JSON、\`rules.yaml\`、ROI 标注坐标与测试报告。你可以直接点击右上角的 **导出 Workflow** 按钮打包下载 \`.zip\` 成果包。`;
     } else if (isAnnotateAsk) {
       fullText = `如需补充或调整测试视频真值标注，可在右侧切换至 **「效果测试」→「测试素材与真值」** 进行视频框选标注或导入 \`.json\` 真值文件；我也已为你打开「效果测试」工作区。`;
       setWorkspaceOpen(true);
       setActiveTab('test');
     } else if (isWorkflowAsk) {
-      fullText = `已为你展示当前 **6 节点视觉巡检 Workflow (${taskSnapshot.workflowVersion})**，右侧画布正在动态呈现从视频抽帧、目标检测、ROI 空间过滤、VLM 复核到证据推送的完整数据流。`;
+      fullText = `已为你展示当前 **多节点视觉巡检 Workflow (${taskSnapshot.workflowVersion})**，右侧画布正在动态呈现从视频抽帧、目标检测、ROI 空间过滤、VLM 复核到证据推送的完整数据流。`;
       setWorkspaceOpen(true);
       setActiveTab('workflow');
     } else {
@@ -1776,10 +1790,15 @@ export const App: React.FC = () => {
     <div className="app-shell">
       <Sidebar
         tasks={tasks}
-        activeTaskId={activeTaskId}
+        activeTaskId={mainView === 'task' ? activeTaskId : null}
+        isNewTaskActive={mainView === 'new_task'}
         currentUser={currentUser}
         collapsed={sidebarCollapsed}
         theme={theme}
+        onGoHome={() => {
+          setMainView('welcome');
+          setNewTaskPresetId(null);
+        }}
         onToggleTheme={() => {
           const next = theme === 'light' ? 'dark' : 'light';
           setTheme(next);
@@ -1792,7 +1811,10 @@ export const App: React.FC = () => {
         }}
         onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
         onSelectTask={handleSelectTask}
-        onNewTask={() => setActiveTaskId(null)}
+        onNewTask={() => {
+          setNewTaskPresetId(null);
+          setMainView('new_task');
+        }}
         onSwitchRole={handleSwitchRole}
         onRenameTask={handleRenameTask}
         onDeleteTask={handleDeleteTask}
@@ -1802,14 +1824,26 @@ export const App: React.FC = () => {
       />
 
       <div className="main-area">
-        {!activeTask ? (
+        {mainView === 'welcome' ? (
+          <WelcomeHome
+            currentUser={currentUser}
+            visibleTasks={visibleTasks}
+            onCreateNewTask={(presetId) => {
+              setNewTaskPresetId(presetId ?? null);
+              setMainView('new_task');
+            }}
+            onSelectTask={handleSelectTask}
+          />
+        ) : mainView === 'new_task' || !activeTask ? (
           <NewTaskEmptyState
+            key={newTaskPresetId ?? 'blank-new-task'}
             userRole={userRole}
             onChangeUserRole={handleSwitchRole}
             builtInCategories={builtInCategories}
             onAddBuiltInCategory={handleAddBuiltInCategory}
             onCreateTask={handleCreateTask}
             onToast={showToast}
+            initialPresetId={newTaskPresetId}
           />
         ) : (
           <>

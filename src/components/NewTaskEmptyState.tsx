@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Sparkles,
   FileText,
@@ -31,6 +31,7 @@ interface NewTaskEmptyStateProps {
   onAddBuiltInCategory: (name: string) => void;
   onCreateTask: (payload: NewTaskDraftPayload) => void;
   onToast: (title: string, detail: string) => void;
+  initialPresetId?: string | null;
 }
 
 interface AgentClassifyResult {
@@ -139,6 +140,35 @@ const QUICK_PRESETS: QuickPreset[] = [
     supplement: '相机安装高度 4.2m 广角俯拍，早高峰 08:30–10:00 阳光斜射反光较强，需注意降误报。',
   },
   {
+    id: 'preset-forklift',
+    badge: '命中内置类别',
+    title: 'A2 主通道叉车行人近距交汇预警',
+    requirement:
+      '监控 A2 货架主通道，当行驶中的叉车与步行人员横向间距小于 2.0 米且持续超过 3 秒，或行人未佩戴安全帽跨入黄线警戒区时立即触发高危预警；过滤静止停靠车辆。',
+    assets: [
+      {
+        id: 'pre-fk-1',
+        name: 'A2_forklift_aisle_sample_02.mp4',
+        sourceType: 'local',
+        previewPoster: '/frames/alert-forklift-2.jpg',
+        durationSec: 72,
+        sizeLabel: '21.8 MB',
+        segments: [
+          {
+            id: 'pre-gt-fk',
+            startSec: 29,
+            endSec: 43,
+            label: '叉车近距交汇且行人未戴帽',
+            polarity: 'positive',
+            note: '通道人车横向间距约 1.6m，高危碰撞风险',
+            bbox: { x: 58.5, y: 49.5, w: 8.5, h: 28 },
+          },
+        ],
+      },
+    ],
+    supplement: '主通道纵深较长，需区分静止装货叉车与行驶中叉车。',
+  },
+  {
     id: 'preset-coldchain',
     badge: '触发模式三 · 建议新建类别',
     title: '冷链冷库保温门未关闭异常监测',
@@ -184,6 +214,7 @@ export const NewTaskEmptyState: React.FC<NewTaskEmptyStateProps> = ({
   onAddBuiltInCategory,
   onCreateTask,
   onToast,
+  initialPresetId,
 }) => {
   // Section 1: Task Name
   const [taskName, setTaskName] = useState('');
@@ -345,6 +376,15 @@ export const NewTaskEmptyState: React.FC<NewTaskEmptyStateProps> = ({
     setSupplementNotes(preset.supplement);
     runAgentClassification(`${preset.title} ${preset.requirement}`);
   };
+
+  useEffect(() => {
+    if (!initialPresetId) return;
+    const hit = QUICK_PRESETS.find((p) => p.id === initialPresetId);
+    if (hit) {
+      applyPreset(hit);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialPresetId]);
 
   const hasAnyFormContent = Boolean(
     taskName.trim() ||

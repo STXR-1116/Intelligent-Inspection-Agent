@@ -83,7 +83,7 @@ export const DeployWorkspace: React.FC<DeployWorkspaceProps> = ({
     () => [
       {
         name: 'workflow.json',
-        desc: '6 节点编排图与参数',
+        desc: '多节点编排图与参数',
         preview: JSON.stringify(
           {
             schema: 'sentinel.workflow/v1',
