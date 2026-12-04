@@ -15,7 +15,7 @@ export interface CurrentUser {
   title: string;
 }
 
-export type WorkspaceTab = 'workflow' | 'test' | 'review' | 'deploy' | 'docs';
+export type WorkspaceTab = 'annotate' | 'workflow' | 'test' | 'review' | 'deploy' | 'docs';
 
 export type AnnotationKind = 'roi' | 'target' | 'ignore';
 
@@ -49,6 +49,7 @@ export interface MediaAssetItem {
   durationSec: number;
   sizeLabel: string;
   segments: GroundTruthSegment[];
+  originLabel?: '本地上传' | '平台视频库';
 }
 
 export interface NewTaskDraftPayload {
@@ -199,6 +200,10 @@ export interface PlanStep {
   title: string;
   detail: string;
   status: 'done' | 'active' | 'pending' | 'error';
+  completedDuration?: string;
+  elapsedDuration?: string;
+  remainingDuration?: string;
+  estimatedDuration?: string;
 }
 
 export interface QueuedMessage {
@@ -247,14 +252,43 @@ export interface ChatMessage {
     labels: string[];
     frameSrc: string;
   };
+  annotationPrompt?: {
+    title: string;
+    summary: string;
+    targetLabel?: string;
+    completed?: boolean;
+    mediaKind?: 'image' | 'video';
+  };
+  toolCallout?: {
+    tab: WorkspaceTab;
+    action?: 'open_tab' | 'upload_trial_video';
+    badge?: string;
+    title: string;
+    summary: string;
+    ctaLabel: string;
+    adminOnly?: boolean;
+  };
+  suggestedNextSteps?: Array<{
+    id: string;
+    label: string;
+    prompt?: string;
+    targetTab?: WorkspaceTab;
+  }>;
   workflowCard?: {
     version: string;
     nodeCount: number;
+    title?: string;
+    badge?: string;
+    ctaLabel?: string;
     summary: string;
   };
   testSummaryCard?: {
     videoName: string;
     alertCount: number;
+    title?: string;
+    badge?: string;
+    summary?: string;
+    ctaLabel?: string;
     intervals: Array<{
       alertId: string;
       label: string;
@@ -347,6 +381,7 @@ export interface TaskItem {
   createdAtIso: string;
   createdBucket: 'today' | 'yesterday' | 'week' | 'earlier';
   pinned?: boolean;
+  isShowcaseReadOnly?: boolean;
   errorReason?: string;
   updatedAt: string;
   sampleVideoName: string;

@@ -27,7 +27,6 @@ import type {
   TaskItem,
 } from '../types';
 import { formatSec } from '../utils/zipExport';
-import { MediaGroundTruthStudio } from './MediaGroundTruthStudio';
 
 interface TestResultsWorkspaceProps {
   task: TaskItem;
@@ -48,8 +47,9 @@ interface TestResultsWorkspaceProps {
     wrongReason?: string
   ) => void;
   onMarkAllAccurate: () => void;
-  onSubmitReviewToAgent: () => void;
+  onSubmitReviewToAgent: (note?: string) => void;
   onToast: (title: string, detail: string) => void;
+  readOnly?: boolean;
 }
 
 const WRONG_REASON_CHIPS = [
@@ -81,34 +81,17 @@ export const TestResultsWorkspace: React.FC<TestResultsWorkspaceProps> = ({
   isTesting,
   testProgress,
   testStageText,
-  onUpdateTestMedia,
+  onUpdateTestMedia: _onUpdateTestMedia,
   onRunConfiguredTest,
   onSelectAlert,
   onSetAlertVerdict,
   onMarkAllAccurate,
   onSubmitReviewToAgent,
-  onToast,
+  onToast: _onToast,
+  readOnly = false,
 }) => {
   const testRun = task.testRun;
-  const mediaAssets = task.testMediaAssets ?? [];
-  const mediaSourceMode: MediaSourceMode = task.testMediaSourceMode ?? 'local';
-
-  // Sub-mode: 'playback' (annotated replay + triage) vs 'media' (upload/URL + GT annotate/import)
-  const [subMode, setSubMode] = useState<'playback' | 'media'>(
-    testRun ? 'playback' : 'media'
-  );
-
-  // Switch automatically to playback when a fresh test run completes
-  const prevRunIdRef = useRef<string | null>(testRun?.id ?? null);
-  useEffect(() => {
-    const nextId = testRun?.id ?? null;
-    if (nextId && nextId !== prevRunIdRef.current) {
-      setSubMode('playback');
-    } else if (!nextId) {
-      setSubMode('media');
-    }
-    prevRunIdRef.current = nextId;
-  }, [testRun?.id, task.id]);
+  const [reviewSummaryNote, setReviewSummaryNote] = useState('');
 
   // Playback & overlay toggles
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -212,7 +195,7 @@ export const TestResultsWorkspace: React.FC<TestResultsWorkspaceProps> = ({
 
   // Simulated playback when running on built-in demo footage
   useEffect(() => {
-    if (!isPlaying || !testRun || testRun.videoUrl || subMode !== 'playback') return;
+    if (!isPlaying || !testRun || testRun.videoUrl) return;
     const stepMs = playSpeed === 2 ? 250 : 500;
     const timer = window.setInterval(() => {
       setCurrentSec((prev) => {
@@ -221,7 +204,7 @@ export const TestResultsWorkspace: React.FC<TestResultsWorkspaceProps> = ({
       });
     }, stepMs);
     return () => window.clearInterval(timer);
-  }, [isPlaying, testRun, playSpeed, subMode]);
+  }, [isPlaying, testRun, playSpeed]);
 
   const activeAlert = testRun?.alerts.find(
     (a) => currentSec >= a.startSec && currentSec <= a.endSec
@@ -313,60 +296,8 @@ export const TestResultsWorkspace: React.FC<TestResultsWorkspaceProps> = ({
     onSelectAlert(testRun.alerts[nextIdx].id);
   };
 
-  const totalPreparedGt = mediaAssets.reduce((s, a) => s + a.segments.length, 0);
-
   return (
     <div className="test-workspace-root">
-      {/* Top Sub-Mode Bar + Primary Run Test CTA */}
-      <div className="toolbar-strip">
-        <div className="segmented-control" role="tablist" aria-label="效果测试子视图">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subMode === 'playback'}
-            className={`seg-btn ${subMode === 'playback' ? 'active' : ''}`}
-            onClick={() => setSubMode('playback')}
-            disabled={!testRun && !isTesting}
-          >
-            <Play size={12} />
-            <span>回放与复核</span>
-            {testRun && <span className="tab-count">{testRun.alerts.length}</span>}
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subMode === 'media'}
-            className={`seg-btn ${subMode === 'media' ? 'active' : ''}`}
-            onClick={() => setSubMode('media')}
-          >
-            <Film size={12} />
-            <span>测试素材与真值</span>
-            {mediaAssets.length > 0 && <span className="tab-count">{mediaAssets.length}</span>}
-          </button>
-        </div>
-
-        <button
-          type="button"
-          className="neutral-cta-btn"
-          style={{ height: 34, padding: '0 12px', fontSize: 12.5, whiteSpace: 'nowrap' }}
-          onClick={() => {
-            setSubMode('playback');
-            onRunConfiguredTest();
-          }}
-          disabled={isTesting}
-        >
-          <Sparkles size={13} />
-          <span>
-            {isTesting
-              ? '运行测试中...'
-              : mediaAssets.length > 0
-                ? `运行测试 (${mediaAssets.length})`
-                : '运行示例测试'}
-          </span>
-        </button>
-      </div>
-
       {/* Live 4-Stage Execution Progress Bar */}
       {isTesting && (
         <div className="run-progress-box">
@@ -387,67 +318,32 @@ export const TestResultsWorkspace: React.FC<TestResultsWorkspaceProps> = ({
         </div>
       )}
 
-      {/* SUB-MODE A: Upload Test Media (Local Multi-Video / Single URL) + Video Annotation + GT File Import */}
-      {subMode === 'media' && (
-        <div className="panel-card" style={{ gap: 14 }}>
-          <div className="panel-card-header">
-            <div>
-              <div className="panel-card-title">配置效果测试素材与真值（可选）</div>
-              <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 2 }}>
-                支持本地多段视频或单个视频 URL；可直接在视频上标注真值或导入已有 .json 真值文件，跑完测试后将在时间轴双轨高亮对比
-              </div>
-            </div>
-            {totalPreparedGt > 0 && (
-              <span className="stage-pill verified">
-                <span className="stage-dot" />
-                已含 {totalPreparedGt} 条真值
-              </span>
-            )}
+      {/* Empty State when no trial-run video has been uploaded in Agent chat yet */}
+      {!testRun && !isTesting && (
+        <div
+          className="panel-card"
+          style={{ padding: 36, alignItems: 'center', textAlign: 'center', gap: 12 }}
+        >
+          <Film size={24} style={{ color: 'var(--accent)' }} />
+          <div style={{ fontSize: 15, fontWeight: 600 }}>尚未执行试跑</div>
+          <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)', maxWidth: 380 }}>
+            请在左侧 Agent 会话中点击「上传试跑视频」选择本地视频或平台历史视频，上传后将自动在此展示试跑回放与告警复核。
           </div>
-
-          <MediaGroundTruthStudio
-            taskName={task.title}
-            businessCategory={task.sceneTag}
-            sourceMode={mediaSourceMode}
-            assets={mediaAssets}
-            onChangeSourceMode={(mode) => onUpdateTestMedia({ sourceMode: mode })}
-            onChangeAssets={(next) => onUpdateTestMedia({ assets: next })}
-            onChangeGroundTruthFileName={(name) =>
-              onUpdateTestMedia({ groundTruthFileName: name })
-            }
-            onExportSuccess={(filename, videoCount, annCount) =>
-              onToast(
-                `已导出真值文件 ${filename}`,
-                `包含 ${videoCount} 段视频、共 ${annCount} 条真值标注`
-              )
-            }
-            onImportNotice={(title, detail) => onToast(title, detail)}
-          />
-
-          <div className="inline-card-footer">
-            <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-              {mediaAssets.length > 0
-                ? `已就绪 ${mediaAssets.length} 段测试视频 · ${totalPreparedGt} 条真值，点击右侧即可开始效果测试`
-                : '尚未上传自定义视频时，点击右侧也可一键使用内置监控片段体验效果测试'}
-            </span>
+          {!readOnly && (
             <button
               type="button"
               className="neutral-cta-btn"
-              onClick={() => {
-                setSubMode('playback');
-                onRunConfiguredTest();
-              }}
-              disabled={isTesting}
+              onClick={onRunConfiguredTest}
             >
-              <Play size={14} />
-              <span>开始运行效果测试</span>
+              <Sparkles size={13} />
+              <span>使用示例视频快速试跑</span>
             </button>
-          </div>
+          )}
         </div>
       )}
 
-      {/* SUB-MODE B: Annotated Replay Player + Dual-Lane Hover Timeline + Triage Review Deck */}
-      {subMode === 'playback' && testRun && (
+      {/* Annotated Replay Player + Dual-Lane Hover Timeline + Triage Review Deck */}
+      {testRun && (
         <>
           {/* Compact Adaptive Metrics Strip */}
           <div className="metrics-strip">
@@ -990,44 +886,88 @@ export const TestResultsWorkspace: React.FC<TestResultsWorkspaceProps> = ({
             </div>
           </div>
 
-          {/* Batch Confirmation & Send-to-Agent Bar */}
-          <div className="review-submit-card">
+          {/* Batch Confirmation + Note Input + All-Reviewed Gate */}
+          <div className="review-submit-card review-submit-stack">
             <div className="review-submit-info">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <SlidersHorizontal size={14} style={{ color: 'var(--accent)' }} />
                 <span style={{ fontSize: 13, fontWeight: 600 }}>
-                  复核确认汇总：已确认 {reviewStats.reviewed} / {reviewStats.total} 条
+                  试跑确认汇总：已确认 {reviewStats.reviewed} / {reviewStats.total} 条
                 </span>
                 <span className="stage-pill verified" style={{ fontSize: 11 }}>
                   对 {reviewStats.accurate}
                 </span>
                 {reviewStats.wrong > 0 && (
-                  <span className="stage-pill" style={{ background: 'var(--danger-soft)', color: 'var(--danger)', fontSize: 11 }}>
+                  <span
+                    className="stage-pill"
+                    style={{ background: 'var(--danger-soft)', color: 'var(--danger)', fontSize: 11 }}
+                  >
                     错 {reviewStats.wrong}
                   </span>
                 )}
+                {reviewStats.pending > 0 && (
+                  <span className="triage-pending-badge">
+                    还剩 {reviewStats.pending} 条待确认
+                  </span>
+                )}
               </div>
-              <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 2 }}>
-                {testRun.reviewSubmittedAt
-                  ? `已于 ${testRun.reviewSubmittedAt} 将确认结果发送给智能巡检Agent，修改后可再次发送`
-                  : '确认完各条报警的对/错结果后，一键打包发送给 Agent 自动优化规则与工作流'}
+              <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 3 }}>
+                {reviewStats.pending > 0
+                  ? `请先完成全部 ${reviewStats.total} 条试跑结果的对/错确认，确认完毕后即可一并发送给 Agent`
+                  : testRun.reviewSubmittedAt
+                    ? `已于 ${testRun.reviewSubmittedAt} 将确认结果发送给智能巡检Agent，修改后可再次发送`
+                    : '全部试跑结果已确认完毕，可补充文字说明并一键发送给 Agent 优化规则'}
               </div>
             </div>
 
-            <button
-              type="button"
-              className="primary-btn"
-              style={{ height: 36 }}
-              onClick={onSubmitReviewToAgent}
-              disabled={reviewStats.reviewed === 0}
-            >
-              <Send size={13} />
-              <span>
-                {testRun.reviewSubmittedAt
-                  ? '重新发送确认结果给 Agent'
-                  : '将确认结果发送给 Agent'}
+            <div className="triage-note-field">
+              <label htmlFor="triage-extra-note" className="triage-note-label">
+                补充文字说明（选填，将与确认结果一并发送给 Agent）
+              </label>
+              <textarea
+                id="triage-extra-note"
+                className="triage-note-textarea"
+                rows={2}
+                value={reviewSummaryNote}
+                disabled={readOnly}
+                onChange={(e) => setReviewSummaryNote(e.target.value)}
+                placeholder={
+                  readOnly
+                    ? '只读演示案例模式，不支持提交确认结果'
+                    : '例如：右侧边缘周转货箱属于临时作业，建议纳入忽略区；其余人员越线告警均准确...'
+                }
+              />
+            </div>
+
+            <div className="review-submit-foot">
+              <span className="triage-gate-hint">
+                {reviewStats.pending > 0
+                  ? '需全部确认完成后方可发送'
+                  : '全部结果已确认，可以发送'}
               </span>
-            </button>
+              <button
+                type="button"
+                className="primary-btn"
+                style={{ height: 36 }}
+                onClick={() => {
+                  onSubmitReviewToAgent(reviewSummaryNote.trim() || undefined);
+                  setReviewSummaryNote('');
+                }}
+                disabled={readOnly || reviewStats.total === 0 || reviewStats.pending > 0}
+                title={
+                  reviewStats.pending > 0
+                    ? `还剩 ${reviewStats.pending} 条告警未确认，请先全部确认`
+                    : '将全部确认结果与补充说明发送给 Agent'
+                }
+              >
+                <Send size={13} />
+                <span>
+                  {testRun.reviewSubmittedAt
+                    ? '重新发送确认结果给 Agent'
+                    : '将确认结果发送给 Agent'}
+                </span>
+              </button>
+            </div>
           </div>
         </>
       )}

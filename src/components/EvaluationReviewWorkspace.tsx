@@ -3,7 +3,6 @@ import {
   TrendingUp,
   ChevronRight,
   ChevronLeft,
-  ArrowLeft,
   Film,
   Play,
   Pause,
@@ -22,7 +21,6 @@ import {
   RotateCcw,
   ExternalLink,
   SlidersHorizontal,
-  GitCommitHorizontal,
   ClipboardCheck,
 } from 'lucide-react';
 import type {
@@ -47,7 +45,8 @@ interface EvaluationReviewWorkspaceProps {
     wrongReason?: string
   ) => void;
   onMarkAllFindingsAccurate: (versionId: string) => void;
-  onNotifyAuditToAgent: (versionId: string) => void;
+  onNotifyAuditToAgent: (versionId: string, extraNote?: string) => void;
+  readOnly?: boolean;
 }
 
 type ChartMetricKey = 'primaryScore' | 'precision' | 'recall' | 'all';
@@ -84,31 +83,34 @@ export const EvaluationReviewWorkspace: React.FC<EvaluationReviewWorkspaceProps>
   onSetFindingVerdict,
   onMarkAllFindingsAccurate,
   onNotifyAuditToAgent,
+  readOnly = false,
 }) => {
   const versions: TaskVersion[] = task.versions ?? [];
 
-  // Level 1 (null) vs Level 2 (specific versionId)
-  const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<'eval' | 'audit'>('eval');
 
-  // Reset detail navigation cleanly when switching to a different task
+  // Reset sub-tab cleanly when switching to a different task
   const prevTaskIdRef = useRef<string>(task.id);
   useEffect(() => {
     if (prevTaskIdRef.current !== task.id) {
-      setSelectedVersionId(null);
       setDetailTab('eval');
       prevTaskIdRef.current = task.id;
     }
   }, [task.id]);
 
-  // Overview Trend Chart state
-  const [chartMetric, setChartMetric] = useState<ChartMetricKey>('primaryScore');
+  // Overview Trend Chart state (fixed to primaryScore only)
+  const chartMetric = 'primaryScore' as ChartMetricKey;
   const [hoveredVersionId, setHoveredVersionId] = useState<string | null>(null);
 
-  const selectedVersion = useMemo(
-    () => versions.find((v) => v.id === selectedVersionId) ?? null,
-    [versions, selectedVersionId]
-  );
+  // Agent automatically selects the single best-performing evaluation snapshot (highest primary F1 score)
+  const bestVersion = useMemo<TaskVersion | null>(() => {
+    if (versions.length === 0) return null;
+    return versions.reduce((best, cur) =>
+      cur.metrics.primaryScore >= best.metrics.primaryScore ? cur : best
+    );
+  }, [versions]);
+
+  const selectedVersion = bestVersion;
 
   // Version Detail -> Evaluation Playback state
   const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
@@ -123,6 +125,7 @@ export const EvaluationReviewWorkspace: React.FC<EvaluationReviewWorkspaceProps>
 
   // Version Detail -> Audit Review state
   const [auditFilter, setAuditFilter] = useState<'all' | 'pending' | 'accurate' | 'wrong'>('all');
+  const [auditSummaryNote, setAuditSummaryNote] = useState('');
   const [lightboxItem, setLightboxItem] = useState<{
     title: string;
     timeRange: string;
@@ -206,8 +209,8 @@ export const EvaluationReviewWorkspace: React.FC<EvaluationReviewWorkspaceProps>
   const chartData = useMemo(() => {
     const W = 500;
     const H = 176;
-    const padL = 40;
-    const padR = 26;
+    const padL = 48;
+    const padR = 48;
     const padT = 24;
     const padB = 30;
     const innerW = W - padL - padR;
@@ -396,379 +399,15 @@ export const EvaluationReviewWorkspace: React.FC<EvaluationReviewWorkspaceProps>
     );
   };
 
-  // =========================================================================
-  // LEVEL 1: OVERVIEW (主指标变化趋势图 + 版本列表)
-  // =========================================================================
   if (!selectedVersion) {
-    const newestFirst = [...versions].reverse();
-
     return (
       <div className="eval-workspace-root">
-        {/* Top Overview Banner */}
-        <div className="eval-overview-head">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <span className="eval-version-chip latest">
-              <GitCommitHorizontal size={12} />
-              <span>当前 {latestVersion?.version ?? task.workflowVersion}</span>
-            </span>
-            <span style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
-              共 {versions.length} 个任务版本
-            </span>
-            {totalDeltaPrimary !== null && (
-              <span
-                className={`eval-delta-pill ${totalDeltaPrimary >= 0 ? 'up' : 'down'}`}
-              >
-                <TrendingUp size={11} />
-                <span>
-                  主指标 F1 {totalDeltaPrimary >= 0 ? '+' : ''}
-                  {totalDeltaPrimary.toFixed(1)}%
-                </span>
-              </span>
-            )}
-          </div>
-          <span className="eval-version-tip">
-            在会话中点击「补视频」将自动生成新版本
-          </span>
+        <div
+          className="panel-card"
+          style={{ padding: 24, textAlign: 'center', color: 'var(--ink-muted)', fontSize: 13 }}
+        >
+          暂无评测记录，请在会话中完成规则编排或补充视频后查看评测与复核结果。
         </div>
-
-        {/* 1. Primary Metric Trend Chart (主指标变化) */}
-        <section className="panel-card eval-chart-card" aria-label="主指标变化趋势图">
-          <div className="eval-chart-header">
-            <div>
-              <div className="panel-card-title">主指标变化</div>
-              <div style={{ fontSize: 11.5, color: 'var(--ink-muted)', marginTop: 1 }}>
-                追踪同一任务随版本迭代（对话补视频 / 规则调优）的核心性能变化，点击节点可直达版本详情
-              </div>
-            </div>
-
-            <div className="eval-metric-tabs" role="tablist" aria-label="指标维度切换">
-              {[
-                { id: 'primaryScore', label: 'F1 主指标' },
-                { id: 'precision', label: '准确率' },
-                { id: 'recall', label: '召回率' },
-                { id: 'all', label: '全指标对比' },
-              ].map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={chartMetric === m.id}
-                  className={`eval-metric-tab ${chartMetric === m.id ? 'active' : ''}`}
-                  onClick={() => setChartMetric(m.id as ChartMetricKey)}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div
-            className="eval-chart-stage"
-            onMouseLeave={() => setHoveredVersionId(null)}
-          >
-            {/* Floating Hover Tooltip on Version Node */}
-            {hoveredChartPoint && (() => {
-              const v = hoveredChartPoint.version;
-              const prevV =
-                hoveredChartPoint.idx > 0 ? versions[hoveredChartPoint.idx - 1] : null;
-              const deltaF1 = prevV
-                ? Number((v.metrics.primaryScore - prevV.metrics.primaryScore).toFixed(1))
-                : null;
-              const leftPct = Math.max(
-                24,
-                Math.min(76, (hoveredChartPoint.x / chartData.W) * 100)
-              );
-              return (
-                <div
-                  className="eval-chart-tooltip"
-                  style={{ left: `${leftPct}%` }}
-                  role="tooltip"
-                >
-                  <div className="tt-head">
-                    <span className="tt-tag warning">
-                      {v.version}
-                      {v.id === latestVersion?.id ? ' · 当前' : ''}
-                    </span>
-                    <span className="coord-mono tt-time">{v.createdAt}</span>
-                  </div>
-                  <div className="tt-title">
-                    主指标 F1 {v.metrics.primaryScore.toFixed(1)}%
-                    {deltaF1 !== null && (
-                      <span style={{ color: deltaF1 >= 0 ? '#82e4b8' : '#ffa3a6', marginLeft: 6 }}>
-                        ({deltaF1 >= 0 ? '+' : ''}
-                        {deltaF1}%)
-                      </span>
-                    )}
-                  </div>
-                  <div className="eval-tt-grid">
-                    <span>准确率 {v.metrics.precision.toFixed(1)}%</span>
-                    <span>召回率 {v.metrics.recall.toFixed(1)}%</span>
-                    <span>误报 {v.metrics.fpPerHour}/h</span>
-                    <span>视频 {v.videos.length} 段</span>
-                  </div>
-                  <div className="tt-detail">{v.triggerSummary}</div>
-                </div>
-              );
-            })()}
-
-            <svg
-              viewBox={`0 0 ${chartData.W} ${chartData.H}`}
-              className="eval-trend-svg"
-              role="img"
-              aria-label="跨版本主指标变化折线图"
-            >
-              <defs>
-                <linearGradient id="evalAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.22" />
-                  <stop offset="100%" stopColor="var(--accent)" stopOpacity="0.01" />
-                </linearGradient>
-              </defs>
-
-              {/* Horizontal Gridlines & Y-Axis Labels */}
-              {chartData.ticks.map((tick) => {
-                const y = chartData.toY(tick);
-                return (
-                  <g key={tick}>
-                    <line
-                      x1={chartData.padL}
-                      y1={y}
-                      x2={chartData.W - chartData.padR}
-                      y2={y}
-                      className="eval-grid-line"
-                    />
-                    <text x={chartData.padL - 8} y={y + 3.5} className="eval-axis-text" textAnchor="end">
-                      {tick}%
-                    </text>
-                  </g>
-                );
-              })}
-
-              {/* Area Fill */}
-              {chartData.areaPath && (
-                <path d={chartData.areaPath} fill="url(#evalAreaGrad)" />
-              )}
-
-              {/* Optional Comparison Overlay Curves in 'all' mode */}
-              {chartMetric === 'all' && chartData.points.length >= 2 && (
-                <>
-                  <path d={chartData.precisionPath} className="eval-line-precision" />
-                  <path d={chartData.recallPath} className="eval-line-recall" />
-                </>
-              )}
-
-              {/* Main Metric Line */}
-              {chartData.points.length >= 2 && (
-                <path
-                  d={chartData.mainLinePath}
-                  className={`eval-line-main ${
-                    chartMetric === 'precision'
-                      ? 'mode-precision'
-                      : chartMetric === 'recall'
-                        ? 'mode-recall'
-                        : ''
-                  }`}
-                />
-              )}
-
-              {/* Interactive Version Nodes */}
-              {chartData.points.map((pt) => {
-                const yVal = pt[chartData.activeKey];
-                const metricNum =
-                  chartMetric === 'precision'
-                    ? pt.version.metrics.precision
-                    : chartMetric === 'recall'
-                      ? pt.version.metrics.recall
-                      : pt.version.metrics.primaryScore;
-                const isHovered = hoveredVersionId === pt.version.id;
-                const isLatest = pt.version.id === latestVersion?.id;
-
-                return (
-                  <g
-                    key={pt.version.id}
-                    className="eval-node-group"
-                    onMouseEnter={() => setHoveredVersionId(pt.version.id)}
-                    onClick={() => {
-                      setSelectedVersionId(pt.version.id);
-                      setDetailTab('eval');
-                    }}
-                  >
-                    {/* Vertical guide line on hover */}
-                    {isHovered && (
-                      <line
-                        x1={pt.x}
-                        y1={chartData.padT}
-                        x2={pt.x}
-                        y2={chartData.padT + chartData.innerH}
-                        className="eval-hover-guide"
-                      />
-                    )}
-
-                    {/* Outer halo */}
-                    <circle
-                      cx={pt.x}
-                      cy={yVal}
-                      r={isHovered ? 11 : isLatest ? 8.5 : 6.5}
-                      className={`eval-node-halo ${isHovered ? 'active' : ''}`}
-                    />
-                    {/* Core point */}
-                    <circle
-                      cx={pt.x}
-                      cy={yVal}
-                      r={isHovered ? 5.2 : 4.2}
-                      className={`eval-node-dot ${isLatest ? 'latest' : ''}`}
-                    />
-
-                    {/* Metric value label above node */}
-                    <text
-                      x={pt.x}
-                      y={yVal - 11}
-                      textAnchor="middle"
-                      className={`eval-node-val ${isHovered || isLatest ? 'strong' : ''}`}
-                    >
-                      {metricNum.toFixed(1)}%
-                    </text>
-
-                    {/* X-axis version tag */}
-                    <text
-                      x={pt.x}
-                      y={chartData.H - 8}
-                      textAnchor="middle"
-                      className={`eval-axis-ver ${isLatest ? 'latest' : ''}`}
-                    >
-                      {pt.version.version}
-                    </text>
-
-                    {/* Generous invisible hit area for effortless hover & click */}
-                    <circle cx={pt.x} cy={yVal} r={20} fill="transparent" />
-                  </g>
-                );
-              })}
-            </svg>
-
-            {chartMetric === 'all' && (
-              <div className="eval-chart-legend">
-                <span className="legend-item">
-                  <span className="eval-leg-line main" />
-                  F1 主指标
-                </span>
-                <span className="legend-item">
-                  <span className="eval-leg-line recall" />
-                  召回率 (Recall)
-                </span>
-                <span className="legend-item">
-                  <span className="eval-leg-line precision" />
-                  准确率 (Precision)
-                </span>
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* 2. Version List (版本列表) */}
-        <section className="eval-version-list-section" aria-label="任务版本列表">
-          <div className="panel-card-header">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-              <span className="panel-card-title">版本列表</span>
-              <span className="tab-count">{versions.length}</span>
-            </div>
-            <span style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
-              点击具体版本查看带标注评测视频与 Agent 复核
-            </span>
-          </div>
-
-          <div className="eval-version-list">
-            {newestFirst.map((ver) => {
-              const origIdx = versions.findIndex((v) => v.id === ver.id);
-              const prevVer = origIdx > 0 ? versions[origIdx - 1] : null;
-              const delta = prevVer
-                ? Number((ver.metrics.primaryScore - prevVer.metrics.primaryScore).toFixed(1))
-                : null;
-              const isLatest = ver.id === latestVersion?.id;
-              const totalFindings = ver.auditFindings.length;
-              const reviewedFindings = ver.auditFindings.filter((f) => Boolean(f.verdict)).length;
-              const pendingFindings = totalFindings - reviewedFindings;
-
-              return (
-                <article
-                  key={ver.id}
-                  className={`eval-version-card ${isLatest ? 'is-latest' : ''}`}
-                  onClick={() => {
-                    setSelectedVersionId(ver.id);
-                    setDetailTab('eval');
-                  }}
-                >
-                  <div className="eval-vc-top">
-                    <div className="eval-vc-id-row">
-                      <span className={`eval-version-chip ${isLatest ? 'latest' : ''}`}>
-                        {ver.version}
-                      </span>
-                      {isLatest && <span className="eval-latest-tag">当前版本</span>}
-                      <span className="eval-vc-time">{ver.createdAt}</span>
-                      <span className="mini-tag">
-                        <Film size={10} style={{ marginRight: 3, verticalAlign: '-1px' }} />
-                        {ver.videos.length} 段视频
-                      </span>
-                    </div>
-
-                    <div className="eval-vc-status-row">
-                      {ver.reviewNotifiedAt ? (
-                        <span className="stage-pill verified" style={{ fontSize: 11 }}>
-                          已复核通知
-                        </span>
-                      ) : pendingFindings > 0 ? (
-                        <span className="eval-pending-pill">
-                          待复核 {pendingFindings}/{totalFindings}
-                        </span>
-                      ) : (
-                        <span className="stage-pill verified" style={{ fontSize: 11 }}>
-                          复核完成
-                        </span>
-                      )}
-                      <span className="eval-vc-enter">
-                        <span>详情</span>
-                        <ChevronRight size={13} />
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="eval-vc-trigger">{ver.triggerSummary}</div>
-
-                  <div className="eval-vc-metrics-grid">
-                    <div className="eval-vc-metric primary">
-                      <span className="eval-vc-m-label">主指标 F1</span>
-                      <div className="eval-vc-m-val-row">
-                        <strong className="coord-mono">
-                          {ver.metrics.primaryScore.toFixed(1)}%
-                        </strong>
-                        {delta !== null && (
-                          <span className={`eval-mini-delta ${delta >= 0 ? 'up' : 'down'}`}>
-                            {delta >= 0 ? '+' : ''}
-                            {delta.toFixed(1)}%
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="eval-vc-metric">
-                      <span className="eval-vc-m-label">准确率</span>
-                      <strong className="coord-mono">{ver.metrics.precision.toFixed(1)}%</strong>
-                    </div>
-
-                    <div className="eval-vc-metric">
-                      <span className="eval-vc-m-label">召回率</span>
-                      <strong className="coord-mono">{ver.metrics.recall.toFixed(1)}%</strong>
-                    </div>
-
-                    <div className="eval-vc-metric">
-                      <span className="eval-vc-m-label">误报频次</span>
-                      <strong className="coord-mono">{ver.metrics.fpPerHour} 次/时</strong>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        </section>
       </div>
     );
   }
@@ -815,42 +454,206 @@ export const EvaluationReviewWorkspace: React.FC<EvaluationReviewWorkspaceProps>
 
   return (
     <div className="eval-workspace-root">
-      {/* Sticky-style Version Detail Navigation Bar */}
-      <div className="eval-detail-nav">
-        <button
-          type="button"
-          className="eval-back-btn"
-          onClick={() => setSelectedVersionId(null)}
-        >
-          <ArrowLeft size={14} />
-          <span>返回版本列表</span>
-        </button>
-
-        <div className="eval-ver-quick-switch" role="group" aria-label="快速切换任务版本">
-          {[...versions].reverse().map((v) => (
-            <button
-              key={v.id}
-              type="button"
-              className={`eval-ver-pill-btn ${v.id === selectedVersion.id ? 'active' : ''}`}
-              onClick={() => setSelectedVersionId(v.id)}
-            >
-              {v.version}
-            </button>
-          ))}
+      {/* 1. Primary Metric Trend Chart (横轴为构建时间) */}
+      <section className="panel-card eval-chart-card" aria-label="主指标变化趋势图">
+        <div className="eval-chart-header">
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <div className="panel-card-title">主指标变化</div>
+              {totalDeltaPrimary !== null && (
+                <span className={`eval-delta-pill ${totalDeltaPrimary >= 0 ? 'up' : 'down'}`}>
+                  <TrendingUp size={11} />
+                  <span>
+                    主指标 F1 {totalDeltaPrimary >= 0 ? '+' : ''}
+                    {totalDeltaPrimary.toFixed(1)}%
+                  </span>
+                </span>
+              )}
+            </div>
+            <div style={{ fontSize: 11.5, color: 'var(--ink-muted)', marginTop: 2 }}>
+              按模型构建时间追踪主指标演进，Agent 已自动选定效果最佳方案供直接评测与复核
+            </div>
+          </div>
         </div>
-      </div>
 
-      {/* Compact Version Context & Performance Strip */}
-      <div className="eval-detail-banner">
+        <div className="eval-chart-stage" onMouseLeave={() => setHoveredVersionId(null)}>
+          {hoveredChartPoint && (() => {
+            const v = hoveredChartPoint.version;
+            const prevV =
+              hoveredChartPoint.idx > 0 ? versions[hoveredChartPoint.idx - 1] : null;
+            const deltaF1 = prevV
+              ? Number((v.metrics.primaryScore - prevV.metrics.primaryScore).toFixed(1))
+              : null;
+            const leftPct = Math.max(
+              24,
+              Math.min(76, (hoveredChartPoint.x / chartData.W) * 100)
+            );
+            return (
+              <div
+                className="eval-chart-tooltip"
+                style={{ left: `${leftPct}%` }}
+                role="tooltip"
+              >
+                <div className="tt-head">
+                  <span className="tt-tag warning">
+                    {v.createdAt}
+                    {v.id === selectedVersion.id ? ' · Agent 优选最佳' : ''}
+                  </span>
+                  {deltaF1 !== null && (
+                    <span className="coord-mono" style={{ color: '#8ce0ba' }}>
+                      {deltaF1 >= 0 ? '+' : ''}
+                      {deltaF1.toFixed(1)}%
+                    </span>
+                  )}
+                </div>
+                <div className="tt-title">
+                  F1 {v.metrics.primaryScore.toFixed(1)}% · 准确 {v.metrics.precision.toFixed(1)}% · 召回{' '}
+                  {v.metrics.recall.toFixed(1)}%
+                </div>
+                <div className="tt-detail">{v.triggerSummary}</div>
+              </div>
+            );
+          })()}
+
+          <svg
+            viewBox={`0 0 ${chartData.W} ${chartData.H}`}
+            className="eval-chart-svg"
+            role="img"
+            aria-label="主指标随构建时间变化折线图"
+          >
+            <defs>
+              <linearGradient id="evalAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.22" />
+                <stop offset="100%" stopColor="var(--accent)" stopOpacity="0.01" />
+              </linearGradient>
+            </defs>
+
+            {chartData.ticks.map((tick) => {
+              const y = chartData.toY(tick);
+              return (
+                <g key={tick}>
+                  <line
+                    x1={chartData.padL}
+                    y1={y}
+                    x2={chartData.W - chartData.padR}
+                    y2={y}
+                    className="eval-grid-line"
+                  />
+                  <text x={chartData.padL - 8} y={y + 3.5} textAnchor="end" className="eval-axis-text">
+                    {tick}%
+                  </text>
+                </g>
+              );
+            })}
+
+            {chartData.areaPath && (
+              <path d={chartData.areaPath} fill="url(#evalAreaGrad)" />
+            )}
+
+            {chartMetric === 'all' && chartData.points.length >= 2 && (
+              <>
+                <path d={chartData.precisionPath} fill="none" className="eval-line-precision" />
+                <path d={chartData.recallPath} fill="none" className="eval-line-recall" />
+              </>
+            )}
+
+            {chartData.points.length >= 2 && (
+              <path d={chartData.mainLinePath} fill="none" className="eval-line-main" />
+            )}
+
+            {chartData.points.map((pt) => {
+              const yVal = pt[chartData.activeKey];
+              const metricNum =
+                chartMetric === 'precision'
+                  ? pt.version.metrics.precision
+                  : chartMetric === 'recall'
+                    ? pt.version.metrics.recall
+                    : pt.version.metrics.primaryScore;
+              const isHovered = hoveredVersionId === pt.version.id;
+              const isBest = pt.version.id === selectedVersion.id;
+
+              return (
+                <g
+                  key={pt.version.id}
+                  className="eval-node-group"
+                  onMouseEnter={() => setHoveredVersionId(pt.version.id)}
+                >
+                  {isHovered && (
+                    <line
+                      x1={pt.x}
+                      y1={chartData.padT}
+                      x2={pt.x}
+                      y2={chartData.padT + chartData.innerH}
+                      className="eval-hover-guide"
+                    />
+                  )}
+                  <circle
+                    cx={pt.x}
+                    cy={yVal}
+                    r={isHovered ? 11 : isBest ? 8.5 : 6.5}
+                    className={`eval-node-halo ${isHovered ? 'active' : ''}`}
+                  />
+                  <circle
+                    cx={pt.x}
+                    cy={yVal}
+                    r={isHovered ? 5.2 : 4.2}
+                    className={`eval-node-dot ${isBest ? 'latest' : ''}`}
+                  />
+                  <text
+                    x={pt.x}
+                    y={yVal - 11}
+                    textAnchor="middle"
+                    className={`eval-node-val ${isHovered || isBest ? 'strong' : ''}`}
+                  >
+                    {metricNum.toFixed(1)}%
+                  </text>
+                  <text
+                    x={pt.x}
+                    y={chartData.H - 8}
+                    textAnchor="middle"
+                    className={`eval-axis-ver ${isBest ? 'latest' : ''}`}
+                  >
+                    {pt.version.createdAt}
+                  </text>
+                  <circle cx={pt.x} cy={yVal} r={20} fill="transparent" />
+                </g>
+              );
+            })}
+          </svg>
+
+          {chartMetric === 'all' && (
+            <div className="eval-chart-legend">
+              <span className="legend-item">
+                <span className="eval-leg-line main" />
+                F1 主指标
+              </span>
+              <span className="legend-item">
+                <span className="eval-leg-line recall" />
+                召回率 (Recall)
+              </span>
+              <span className="legend-item">
+                <span className="eval-leg-line precision" />
+                准确率 (Precision)
+              </span>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 2. Agent Recommended Best Performing Solution (Single Best Result — No Version List) */}
+      <div className="eval-detail-banner eval-best-banner">
         <div className="eval-detail-banner-top">
           <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-            <span className="eval-version-chip latest">{selectedVersion.version}</span>
+            <span className="eval-best-badge">
+              <Sparkles size={11} />
+              <span>Agent 优选最佳效果</span>
+            </span>
             <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--ink-primary)' }}>
               {selectedVersion.triggerSummary}
             </span>
           </div>
           <span className="coord-mono" style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
-            {selectedVersion.createdAt}
+            构建于 {selectedVersion.createdAt}
           </span>
         </div>
 
@@ -870,9 +673,9 @@ export const EvaluationReviewWorkspace: React.FC<EvaluationReviewWorkspaceProps>
         </div>
       </div>
 
-      {/* 2-Function Segmented Switch: 评测结果 | 复核 */}
+      {/* 3. Direct Inline 2-Function Switch: 评测结果 | 复核 */}
       <div className="toolbar-strip">
-        <div className="segmented-control" role="tablist" aria-label="版本详情功能切换">
+        <div className="segmented-control" role="tablist" aria-label="评测与复核切换">
           <button
             type="button"
             role="tab"
@@ -918,7 +721,7 @@ export const EvaluationReviewWorkspace: React.FC<EvaluationReviewWorkspaceProps>
       {detailTab === 'eval' && activeVideo && (
         <>
           {/* Video Playlist Selector (Created + Chat Supplemented Videos) */}
-          <div className="eval-video-playlist" role="list" aria-label="本版本评测视频列表">
+          <div className="eval-video-playlist" role="list" aria-label="当前方案评测视频列表">
             {selectedVersion.videos.map((vid, idx) => {
               const isSelected = vid.id === activeVideo.id;
               const gtCount = vid.groundTruths?.length ?? 0;
@@ -1017,7 +820,7 @@ export const EvaluationReviewWorkspace: React.FC<EvaluationReviewWorkspaceProps>
                 playsInline
               />
             ) : (
-              <img src={displayFrameSrc} alt={`版本 ${selectedVersion.version} 带标注评测画面`} />
+              <img src={displayFrameSrc} alt={`版本 $最优方案 带标注评测画面`} />
             )}
 
             <div className="annotation-layer" style={{ pointerEvents: 'none' }}>
@@ -1375,7 +1178,7 @@ export const EvaluationReviewWorkspace: React.FC<EvaluationReviewWorkspaceProps>
                   <Sparkles size={12} />
                 </span>
                 <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--ink-primary)' }}>
-                  Agent 深度分析总结 · {selectedVersion.version}
+                  Agent 深度分析总结 · 最优方案
                 </span>
               </div>
               <span className="coord-mono" style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
@@ -1602,14 +1405,13 @@ export const EvaluationReviewWorkspace: React.FC<EvaluationReviewWorkspaceProps>
             )}
           </div>
 
-          {/* Bottom Notify-Agent Action Card */}
-          <div className="review-submit-card">
+          {/* Bottom Notify-Agent Action Card with Comment Input */}
+          <div className="review-submit-card review-submit-stack">
             <div className="review-submit-info">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <SlidersHorizontal size={14} style={{ color: 'var(--accent)' }} />
                 <span style={{ fontSize: 13, fontWeight: 600 }}>
-                  {selectedVersion.version} 复核进度：已复核 {auditStats.reviewed} /{' '}
-                  {auditStats.total} 条
+                  最优方案复核进度：已复核 {auditStats.reviewed} / {auditStats.total} 条
                 </span>
                 <span className="stage-pill verified" style={{ fontSize: 11 }}>
                   对 {auditStats.accurate}
@@ -1630,24 +1432,53 @@ export const EvaluationReviewWorkspace: React.FC<EvaluationReviewWorkspaceProps>
               <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 2 }}>
                 {selectedVersion.reviewNotifiedAt
                   ? `已于 ${selectedVersion.reviewNotifiedAt} 将复核结果通知给智能巡检Agent，修改后可再次通知`
-                  : '完成各条分析结论的对/错复核后，一键通知 Agent 固化正确策略或修正偏差'}
+                  : '完成各条分析结论的对/错复核后，可附带文字说明一并通知 Agent 固化策略或修正偏差'}
               </div>
             </div>
 
-            <button
-              type="button"
-              className="primary-btn"
-              style={{ height: 36 }}
-              onClick={() => onNotifyAuditToAgent(selectedVersion.id)}
-              disabled={auditStats.reviewed === 0}
-            >
-              <Send size={13} />
-              <span>
-                {selectedVersion.reviewNotifiedAt
-                  ? '重新通知 Agent'
-                  : '将复核结果通知给 Agent'}
+            <div className="triage-note-field">
+              <label htmlFor="audit-extra-note" className="triage-note-label">
+                补充复核说明（选填，将与复核结论一并通知给 Agent）
+              </label>
+              <textarea
+                id="audit-extra-note"
+                className="triage-note-textarea"
+                rows={2}
+                value={auditSummaryNote}
+                disabled={readOnly}
+                onChange={(e) => setAuditSummaryNote(e.target.value)}
+                placeholder={
+                  readOnly
+                    ? '只读演示案例模式，不支持提交复核通知'
+                    : '例如：午后强光场景的排误策略很稳健，可直接作为最终交付方案；边界区域建议维持现状...'
+                }
+              />
+            </div>
+
+            <div className="review-submit-foot">
+              <span className="triage-gate-hint">
+                {auditStats.reviewed === 0
+                  ? '请至少完成 1 条复核判断后再通知 Agent'
+                  : `已复核 ${auditStats.reviewed} 条，可通知 Agent`}
               </span>
-            </button>
+              <button
+                type="button"
+                className="primary-btn"
+                style={{ height: 36 }}
+                onClick={() => {
+                  onNotifyAuditToAgent(selectedVersion.id, auditSummaryNote.trim() || undefined);
+                  setAuditSummaryNote('');
+                }}
+                disabled={readOnly || auditStats.reviewed === 0}
+              >
+                <Send size={13} />
+                <span>
+                  {selectedVersion.reviewNotifiedAt
+                    ? '重新通知 Agent'
+                    : '将复核结果通知给 Agent'}
+                </span>
+              </button>
+            </div>
           </div>
         </>
       )}

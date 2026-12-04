@@ -21,6 +21,7 @@ interface WelcomeHomeProps {
   currentUser: CurrentUser;
   visibleTasks: TaskItem[];
   onCreateNewTask: (presetId?: string) => void;
+  onOpenShowcaseCase: (caseId: string) => void;
   onSelectTask: (taskId: string) => void;
 }
 
@@ -128,8 +129,8 @@ const REEL_STAGES: ReelStage[] = [
     id: 'eval',
     step: '04',
     shortLabel: '评测交付',
-    headline: '双轨真值对照 · 一键离线/云端交付',
-    camera: 'CAM-B3-DOCK · v3',
+    headline: '双轨真值对照 · 一键离线成果下载',
+    camera: 'CAM-B3-DOCK · 1080P',
     timecode: '00:14',
     frameSrc: '/frames/alert-intrusion-1.jpg',
     alertBox: {
@@ -149,7 +150,7 @@ const REEL_STAGES: ReelStage[] = [
     hudStatus: '主指标 F1 94.2% · 可交付',
     hudTone: 'success',
     showMiniTimeline: true,
-    footnote: '支持离线 ZIP 压缩包导出与云端 API 接入',
+    footnote: '支持离线 ZIP 成果包一键导出与本地部署',
   },
 ];
 
@@ -184,6 +185,7 @@ export const WelcomeHome: React.FC<WelcomeHomeProps> = ({
   currentUser,
   visibleTasks,
   onCreateNewTask,
+  onOpenShowcaseCase,
   onSelectTask,
 }) => {
   const [stageIdx, setStageIdx] = useState(0);
@@ -238,7 +240,7 @@ export const WelcomeHome: React.FC<WelcomeHomeProps> = ({
             </h1>
 
             <p className="welcome-lead welcome-rise-2">
-              输入业务需求或上传现场片段，Agent 自动完成判定口径澄清、多节点工作流编排、模型报警与真值双轨对照评测，并一键输出离线包或云端 API。
+              输入业务需求或上传现场片段，Agent 自动完成判定口径澄清、多节点工作流编排、模型报警与真值双轨对照评测，并一键下载本地部署成果包。
             </p>
 
             <div className="welcome-cta-row welcome-rise-3">
@@ -287,8 +289,8 @@ export const WelcomeHome: React.FC<WelcomeHomeProps> = ({
               </div>
               <span className="welcome-fact-sep" aria-hidden="true" />
               <div className="welcome-fact-item">
-                <strong className="coord-mono">v1 → v3+</strong>
-                <span>补视频迭代趋势追踪</span>
+                <strong className="coord-mono">智能优选</strong>
+                <span>按构建时序自动选优</span>
               </div>
             </div>
           </div>
@@ -489,7 +491,7 @@ export const WelcomeHome: React.FC<WelcomeHomeProps> = ({
                 典型巡检场景快速起步
               </h2>
               <p className="welcome-section-sub">
-                任选高频工业视觉场景一键带入模板，或从空白需求描述直接开始编排
+                点击任意高频工业视觉案例，直接浏览完整的 Agent 对话与工作台实景演示
               </p>
             </div>
             <button
@@ -497,7 +499,7 @@ export const WelcomeHome: React.FC<WelcomeHomeProps> = ({
               className="ghost-link-btn"
               onClick={() => onCreateNewTask()}
             >
-              <span>自定义空白任务</span>
+              <span>新建巡检任务</span>
               <ArrowRight size={13} />
             </button>
           </div>
@@ -508,7 +510,7 @@ export const WelcomeHome: React.FC<WelcomeHomeProps> = ({
                 key={scene.id}
                 type="button"
                 className="welcome-scene-card"
-                onClick={() => onCreateNewTask(scene.id)}
+                onClick={() => onOpenShowcaseCase(scene.id)}
               >
                 <div className="welcome-scene-media">
                   <img src={scene.frameSrc} alt={scene.title} />
@@ -521,7 +523,7 @@ export const WelcomeHome: React.FC<WelcomeHomeProps> = ({
                   <div className="welcome-scene-title">{scene.title}</div>
                   <p className="welcome-scene-desc">{scene.desc}</p>
                   <div className="welcome-scene-link">
-                    <span>使用此模板新建任务</span>
+                    <span>查看只读案例演示</span>
                     <ArrowRight size={13} className="welcome-btn-arrow" />
                   </div>
                 </div>
@@ -544,7 +546,7 @@ export const WelcomeHome: React.FC<WelcomeHomeProps> = ({
                       : `${currentUser.name} 的近期巡检任务（共 ${visibleTasks.length} 个）`}
                   </h2>
                   <p className="welcome-section-sub">
-                    直接恢复任意任务的 Agent 会话、双轨效果测试或版本复核进度
+                    直接恢复任意任务的 Agent 会话、双轨试跑或评测复核进度
                   </p>
                 </div>
               </div>
@@ -565,9 +567,6 @@ export const WelcomeHome: React.FC<WelcomeHomeProps> = ({
                           <span className={`status-indicator ${t.stage}`} />
                           <span>{formatTaskStatusLabel(t.stage, t.queueAheadCount)}</span>
                         </span>
-                        <span className="coord-mono welcome-recent-ver">
-                          {t.workflowVersion}
-                        </span>
                       </div>
 
                       <div className="welcome-recent-title">{t.title}</div>
@@ -577,8 +576,6 @@ export const WelcomeHome: React.FC<WelcomeHomeProps> = ({
                         <span className="welcome-recent-meta">
                           <Clock size={11} />
                           <span>{t.updatedAt}</span>
-                          <span>·</span>
-                          <span>{t.sceneTag}</span>
                         </span>
                         <span className="welcome-recent-go">
                           {latestVer ? (
@@ -634,8 +631,8 @@ export const WelcomeHome: React.FC<WelcomeHomeProps> = ({
                   <div className="welcome-step-icon">
                     <Rocket size={15} />
                   </div>
-                  <strong>一键导出或云端 API 接入</strong>
-                  <span>导出离线压缩包本地部署，或直接调用云端 REST API 接入监控流</span>
+                  <strong>一键下载本地部署成果包</strong>
+                  <span>导出离线压缩包，解压即可快速部署至本地或边缘节点</span>
                 </div>
               </div>
 

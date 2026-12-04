@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Crosshair,
   GitBranch,
   PlayCircle,
   ClipboardCheck,
@@ -29,6 +30,7 @@ import type {
 import {
   DEMO_FRAMES,
   INITIAL_TASKS,
+  WELCOME_SHOWCASE_TASKS,
   buildBaselineVersion,
   buildDemoAlerts,
 } from './data/mockTasks';
@@ -38,6 +40,7 @@ import { Sidebar } from './components/Sidebar';
 import { WelcomeHome } from './components/WelcomeHome';
 import { NewTaskEmptyState } from './components/NewTaskEmptyState';
 import { ChatPane, type StreamingReplyState } from './components/ChatPane';
+import { AnnotationWorkspace } from './components/AnnotationWorkspace';
 import { EvaluationReviewWorkspace } from './components/EvaluationReviewWorkspace';
 import { DeployWorkspace } from './components/DeployWorkspace';
 import { AgentLogsWorkspace } from './components/AgentLogsWorkspace';
@@ -91,6 +94,7 @@ export const App: React.FC = () => {
   );
   const [mainView, setMainView] = useState<'welcome' | 'new_task' | 'task'>('welcome');
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [activeShowcaseCaseId, setActiveShowcaseCaseId] = useState<string | null>(null);
   const [newTaskPresetId, setNewTaskPresetId] = useState<string | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
@@ -100,7 +104,8 @@ export const App: React.FC = () => {
       return 'light';
     }
   });
-  const [workspaceOpen, setWorkspaceOpen] = useState(true);
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [openTabsByTask, setOpenTabsByTask] = useState<Record<string, WorkspaceTab[]>>({});
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -111,6 +116,8 @@ export const App: React.FC = () => {
     }
   }, [theme]);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('workflow');
+  const [annotateMode, setAnnotateMode] = useState<'image' | 'video'>('image');
+  const [annotateModeNonce, setAnnotateModeNonce] = useState(0);
   const [focusedAlertId, setFocusedAlertId] = useState<string | null>('alert-01');
 
   // Streaming & Interrupt / Message Queue state
@@ -125,6 +132,8 @@ export const App: React.FC = () => {
     thinkingSteps: ThinkingStep[];
     patchDetails: Partial<RuleDetailState>;
     extraImages?: ChatImageItem[];
+    extraAnnotationPrompt?: ChatMessage['annotationPrompt'];
+    extraToolCallout?: ChatMessage['toolCallout'];
   } | null>(null);
   const interruptedRemainderRef = useRef<Record<string, string>>({});
   const queuedByTaskRef = useRef<Record<string, QueuedMessage[]>>({});
@@ -165,7 +174,11 @@ export const App: React.FC = () => {
       ? tasks
       : tasks.filter((t) => t.creatorId === currentUser.id);
   const activeTask =
-    mainView === 'task' ? tasks.find((t) => t.id === activeTaskId) ?? null : null;
+    mainView === 'task'
+      ? activeShowcaseCaseId
+        ? WELCOME_SHOWCASE_TASKS[activeShowcaseCaseId] ?? null
+        : tasks.find((t) => t.id === activeTaskId) ?? null
+      : null;
 
   const showToast = (title: string, detail: string) => {
     setToast({ title, detail });
@@ -179,8 +192,24 @@ export const App: React.FC = () => {
     setUserRole(nextRole);
     const nextUser = DEMO_USERS[nextRole];
 
-    if (nextRole === 'member' && activeTab === 'docs') {
-      setActiveTab('workflow');
+    if (nextRole === 'member') {
+      setOpenTabsByTask((prev) => {
+        const nextMap: Record<string, WorkspaceTab[]> = {};
+        Object.entries(prev).forEach(([tid, tabs]) => {
+          nextMap[tid] = tabs.filter((t) => t !== 'docs');
+        });
+        return nextMap;
+      });
+      if (activeTab === 'docs') {
+        const remaining = (activeTaskId ? openTabsByTask[activeTaskId] ?? [] : []).filter(
+          (t) => t !== 'docs'
+        );
+        if (remaining.length > 0) {
+          setActiveTab(remaining[remaining.length - 1]);
+        } else {
+          setWorkspaceOpen(false);
+        }
+      }
     }
 
     if (nextRole === 'member' && activeTaskId) {
@@ -287,19 +316,94 @@ export const App: React.FC = () => {
     setTasks((prev) => prev.map((t) => (t.id === activeTaskId ? updater(t) : t)));
   };
 
+  const openWorkspaceTab = (tab: WorkspaceTab, taskIdOverride?: string) => {
+    if (tab === 'docs' && userRole !== 'admin') return;
+    const tid = taskIdOverride ?? activeTaskId;
+    if (!tid) return;
+    setOpenTabsByTask((prev) => {
+      const existing = prev[tid] ?? [];
+      if (existing.includes(tab)) return prev;
+      return { ...prev, [tid]: [...existing, tab] };
+    });
+    setActiveTab(tab);
+    setWorkspaceOpen(true);
+  };
+
+  const closeWorkspaceTab = (tab: WorkspaceTab) => {
+    if (!activeTaskId) return;
+    const current = (openTabsByTask[activeTaskId] ?? []).filter(
+      (t) => !(userRole !== 'admin' && t === 'docs')
+    );
+    const idx = current.indexOf(tab);
+    const remaining = current.filter((t) => t !== tab);
+    setOpenTabsByTask((prev) => ({ ...prev, [activeTaskId]: remaining }));
+
+    if (remaining.length === 0) {
+      setWorkspaceOpen(false);
+    } else if (activeTab === tab) {
+      const nextTab = remaining[Math.max(0, Math.min(idx, remaining.length - 1))];
+      setActiveTab(nextTab);
+    }
+  };
+
+  const inferMentionedTabs = (task: TaskItem, role: UserRole): WorkspaceTab[] => {
+    const found: WorkspaceTab[] = [];
+    const push = (t: WorkspaceTab) => {
+      if (t === 'docs' && role !== 'admin') return;
+      if (!found.includes(t)) found.push(t);
+    };
+    task.messages.forEach((m) => {
+      if (m.annotationPrompt || m.annotationSummary) push('annotate');
+      if (m.workflowCard) push('workflow');
+      if (m.testSummaryCard) push('test');
+      if (m.toolCallout && m.toolCallout.action !== 'upload_trial_video') push(m.toolCallout.tab);
+    });
+    return found;
+  };
+
   const handleSelectTask = (taskId: string) => {
+    setActiveShowcaseCaseId(null);
     setActiveTaskId(taskId);
     setMainView('task');
     const target = tasks.find((t) => t.id === taskId);
     if (!target) return;
-    setWorkspaceOpen(true);
-    if (target.workflowReady) {
-      setActiveTab('workflow');
-    } else if (target.testRun) {
-      setActiveTab('test');
-      setFocusedAlertId(target.testRun.alerts[0]?.id ?? null);
+
+    const hasSavedTabs = Object.prototype.hasOwnProperty.call(openTabsByTask, taskId);
+    const tabsToUse = hasSavedTabs
+      ? (openTabsByTask[taskId] ?? []).filter((t) => !(userRole !== 'admin' && t === 'docs'))
+      : inferMentionedTabs(target, userRole);
+
+    if (!hasSavedTabs && tabsToUse.length > 0) {
+      setOpenTabsByTask((prev) => ({ ...prev, [taskId]: tabsToUse }));
+    }
+
+    if (tabsToUse.length > 0) {
+      setWorkspaceOpen(true);
+      setActiveTab(tabsToUse[tabsToUse.length - 1]);
     } else {
-      setActiveTab('review');
+      setWorkspaceOpen(false);
+    }
+    if (target.testRun?.alerts[0]) {
+      setFocusedAlertId(target.testRun.alerts[0].id);
+    }
+  };
+
+  const handleOpenShowcaseCase = (caseId: string) => {
+    const sc = WELCOME_SHOWCASE_TASKS[caseId];
+    if (!sc) return;
+    setActiveShowcaseCaseId(caseId);
+    setActiveTaskId(sc.id);
+    setMainView('task');
+    const autoTabs = inferMentionedTabs(sc, userRole);
+    setOpenTabsByTask((prev) => ({ ...prev, [sc.id]: autoTabs }));
+    if (autoTabs.length > 0) {
+      setWorkspaceOpen(true);
+      setActiveTab(autoTabs[0]);
+    } else {
+      setWorkspaceOpen(false);
+    }
+    if (sc.testRun?.alerts[0]) {
+      setFocusedAlertId(sc.testRun.alerts[0].id);
     }
   };
 
@@ -379,8 +483,7 @@ export const App: React.FC = () => {
 
     const composedUserText = [
       payload.requirementText || `已上传需求描述文档《${payload.requirementFile?.name ?? '业务规范'}》，请 Agent 自动读取解析。`,
-      `业务类别：${payload.sceneTag}${payload.isCustomCategory ? '（管理员新建类别）' : ''}`,
-      payload.supplementNotes ? `补充说明：${payload.supplementNotes}` : '',
+      `系统自动归类：${payload.sceneTag}`,
     ]
       .filter(Boolean)
       .join('\n');
@@ -418,7 +521,7 @@ export const App: React.FC = () => {
           detail:
             initialAnnotations.length > 0
               ? `已同步 ${initialAnnotations.length} 处标注，可继续微调`
-              : '在监控关键帧框选警戒区与忽略区',
+              : '在监控画面中框选目标并打标签',
           status: 'pending',
         },
         {
@@ -506,10 +609,8 @@ export const App: React.FC = () => {
             {
               title: payload.requirementFile
                 ? `已读取需求文件《${payload.requirementFile.name}》与任务描述`
-                : '已解析任务需求描述与补充说明',
-              detail: `归类为「${payload.sceneTag}」${
-                payload.isCustomCategory ? '（已纳入内置类别库）' : ''
-              }。`,
+                : '已解析任务需求描述',
+              detail: `系统已自动归类为「${payload.sceneTag}」。`,
               status: 'done',
             },
             {
@@ -584,8 +685,31 @@ export const App: React.FC = () => {
               timeLabel: leadFrame.timeLabel,
               caption:
                 initialAnnotations.length > 0
-                  ? `已同步 ${initialAnnotations.length} 处新建任务空间标注，点击可放大核对。`
+                  ? `已同步 ${initialAnnotations.length} 处空间标注，点击可放大核对。`
                   : '示例视频关键帧预览，点击可放大查看现场画面。',
+            },
+          ],
+          annotationPrompt: {
+            title: '第一步：在「标注中心」标注目标框',
+            summary: `已载入 ${mediaCount || frameList.length} 段示例视频，点击右侧「去标注」自动进入标注中心，为关键目标画框并打上标签。`,
+            targetLabel: '视频标注 · 自动定位',
+            mediaKind: 'video',
+          },
+          suggestedNextSteps: [
+            {
+              id: `sug-${newId}-1`,
+              label: '前往「标注中心」标注目标框',
+              targetTab: 'annotate',
+            },
+            {
+              id: `sug-${newId}-2`,
+              label: '先按推荐参数直接编排多节点工作流',
+              prompt: '先按推荐的 5 秒停留与 60 秒冷却参数，直接为我编排多节点视觉巡检工作流。',
+            },
+            {
+              id: `sug-${newId}-3`,
+              label: '分析该场景常见的误报来源与排误策略',
+              prompt: '请分析该巡检场景下常见的反光、遮挡或合规作业误报来源，并给出排误建议。',
             },
           ],
         },
@@ -593,12 +717,13 @@ export const App: React.FC = () => {
     };
 
     setTasks((prev) => [newTask, ...prev]);
+    setActiveShowcaseCaseId(null);
     setActiveTaskId(newId);
     setMainView('task');
     setNewTaskPresetId(null);
-    setWorkspaceOpen(true);
-    setActiveTab('workflow');
-    showToast('新任务创建成功', `已进入「${payload.title}」的 Agent 规则对话工作台`);
+    setOpenTabsByTask((prev) => ({ ...prev, [newId]: [] }));
+    setWorkspaceOpen(false);
+    showToast('新任务创建成功', `已进入「${payload.title}」的 Agent 对话`);
   };
 
   const handleUpdateRuleOption = (messageId: string, groupId: string, optionId: string) => {
@@ -679,7 +804,7 @@ export const App: React.FC = () => {
           status: 'done',
         },
       ],
-      text: `已应用你确认的报警规则细节（停留 **≥ ${nextDetails.dwellSeconds}s**，冷却 **${nextDetails.cooldownSeconds}s**），并生成最新 **Workflow (${nextVersion})**。你可以在右侧查看工作流动画演示，或在「效果测试」中上传测试视频验证效果：`,
+      text: `已应用你确认的报警规则细节（停留 **≥ ${nextDetails.dwellSeconds}s**，冷却 **${nextDetails.cooldownSeconds}s**），并生成最新 **Workflow (${nextVersion})**。你可以点击下方「查看编排图」打开工作流，或点击「进入试跑」验证视频效果：`,
       workflowCard: {
         version: nextVersion,
         nodeCount: 6,
@@ -703,8 +828,6 @@ export const App: React.FC = () => {
         agentReply,
       ],
     }));
-
-    setActiveTab('workflow');
   };
 
   const handleReopenRuleControl = (messageId: string) => {
@@ -757,11 +880,21 @@ export const App: React.FC = () => {
           status: 'done',
         },
       ],
-      text: `已将你的 **${activeTask.annotations.length} 处画面标注** 写入空间过滤节点，并编排生成 **Workflow (${nextVersion})**。右侧已自动切至编排图视图，确认节点参数后即可上传测试视频验证报警效果：`,
+      text: `已将你的 **${activeTask.annotations.length} 处目标框标注** 写入规则引擎，编排生成 **多节点视觉巡检编排图** 并同步完成首轮评测。你可以先点击下方查看编排图，随后进入「评测与复核」核验指标与分析结论：`,
       workflowCard: {
         version: nextVersion,
         nodeCount: 6,
-        summary: `${activeTask.ruleDetails.triggerMode} · ${activeTask.annotations.length} 处区域 · 停留 ≥ ${activeTask.ruleDetails.dwellSeconds}s`,
+        title: '第二步：多节点视觉巡检编排图已生成',
+        badge: '多节点编排图',
+        ctaLabel: '查看编排图',
+        summary: `${activeTask.ruleDetails.triggerMode} · ${activeTask.annotations.length} 处目标框 · 停留 ≥ ${activeTask.ruleDetails.dwellSeconds}s`,
+      },
+      toolCallout: {
+        tab: 'review',
+        badge: '自动评测完成',
+        title: '第三步：评测报告与 Agent 复核清单已就绪',
+        summary: '已基于当前编排图完成评测与深度分析，请进入「评测与复核」逐项确认结论；复核通过后即可上传视频试跑。',
+        ctaLabel: '进入评测与复核',
       },
     };
 
@@ -774,8 +907,7 @@ export const App: React.FC = () => {
       messages: [...task.messages, userMsg, agentMsg],
     }));
 
-    setWorkspaceOpen(true);
-    setActiveTab('workflow');
+    openWorkspaceTab('workflow');
     showToast('画面标注已同步', `Workflow ${nextVersion} 已根据最新标注重新编排`);
   };
 
@@ -915,12 +1047,16 @@ export const App: React.FC = () => {
             status: 'done',
           },
         ],
-        text: `效果测试已完成！共输出 **${alerts.length} 个模型报警区间**${
+        text: `试跑已完成！共输出 **${alerts.length} 个模型报警区间**${
           resolvedGts ? `，并在时间轴上同步高亮了 **${resolvedGts.length} 条人工真值区间**` : ''
-        }。请在右侧工作台播放带标注视频并逐条确认每条报警的 **对 / 错**，确认完毕后点击「将确认结果发送给 Agent」即可自动调优：`,
+        }。请点击下方区间或右侧按钮进入「试跑」逐条确认每条报警的 **对 / 错**，确认完毕后点击「将确认结果发送给 Agent」即可进入交付部署：`,
         testSummaryCard: {
           videoName,
           alertCount: alerts.length,
+          title: `第五步：试跑结果（${videoName}）`,
+          badge: `命中 ${alerts.length} 段告警`,
+          summary: '点击下方时间区间或右侧按钮，在「试跑」工作台定位片段并完成对/错确认。',
+          ctaLabel: '查看试跑结果',
           intervals: alerts.map((a) => ({
             alertId: a.id,
             label: `${formatSec(a.startSec)}–${formatSec(a.endSec)} · ${a.title.slice(0, 8)}`,
@@ -988,7 +1124,7 @@ export const App: React.FC = () => {
     const dwellMatch = userText.match(/(\d+)\s*秒/);
     const isAuditNotify = /复核结果通知/.test(userText);
     const hasWrongInAudit = isAuditNotify && /结论有误|错\s*[1-9]/.test(userText);
-    const isReviewBatch = /效果测试报警确认结果|报警结果人工确认/.test(userText);
+    const isReviewBatch = /试跑报警确认结果|效果测试报警确认结果|报警结果人工确认/.test(userText);
     const hasWrongInBatch = isReviewBatch && /误报需优化|错\s*[1-9]/.test(userText);
     const isExportAsk = /导出|下载|zip|压缩包/i.test(userText);
     const isAnnotateAsk = /标注|画框|警戒区|忽略区|ROI/i.test(userText);
@@ -998,29 +1134,58 @@ export const App: React.FC = () => {
     let fullText = '';
     let patchDetails: Partial<RuleDetailState> = {};
     let extraImages: ChatImageItem[] | undefined;
+    let extraToolCallout: ChatMessage['toolCallout'] | undefined;
 
     if (mintedVersion) {
-      fullText = `已接收你在会话中补充的视频 **「${mintedVersion.addedVideoName ?? attachment?.name}」**，并自动为当前任务生成新版本 **${mintedVersion.version}**！\n1. **评测结果已更新**：已将新视频与历史素材统一完成带标注检测与真值对齐（共 ${mintedVersion.videos.length} 段视频）；\n2. **主指标趋势刷新**：${mintedVersion.version} 综合主指标 F1 提升至 **${mintedVersion.metrics.primaryScore.toFixed(1)}%**（准确率 ${mintedVersion.metrics.precision.toFixed(1)}% · 召回率 ${mintedVersion.metrics.recall.toFixed(1)}%）；\n3. **复核总结已就绪**：我已对新增视频输出深度分析结论，可随时在右侧 **「测评与复核」→ ${mintedVersion.version}** 中查看趋势图并完成复核。`;
+      fullText = `已接收你在会话中补充的视频 **「${mintedVersion.addedVideoName ?? attachment?.name}」** 并刷新评测结果！\n1. **评测结果已更新**：已将新视频与历史素材统一完成带标注检测与真值对齐（共 ${mintedVersion.videos.length} 段视频）；\n2. **主指标趋势刷新**：综合主指标 F1 提升至 **${mintedVersion.metrics.primaryScore.toFixed(1)}%**（准确率 ${mintedVersion.metrics.precision.toFixed(1)}% · 召回率 ${mintedVersion.metrics.recall.toFixed(1)}%）；\n3. **复核总结已就绪**：我已对新增视频输出深度分析结论，请先在「评测与复核」确认无误后再上传视频试跑。`;
+      extraToolCallout = {
+        tab: 'review',
+        badge: `F1 ${mintedVersion.metrics.primaryScore.toFixed(1)}%`,
+        title: '第三步：评测报告与 Agent 复核清单已刷新',
+        summary: '请进入「评测与复核」核验最新指标与分析结论，确认通过后即可上传视频试跑。',
+        ctaLabel: '进入评测与复核',
+      };
     } else if (isAuditNotify && hasWrongInAudit) {
       patchDetails = { confidenceThreshold: 0.8, requireVlmVerify: true };
-      fullText = `已收到你的 **版本复核结果通知**！我已经记录你标记为「有误」的分析结论及补充原因，并完成了以下纠偏：\n1. **修正 Agent 判定口径**：已撤销有争议的边缘忽略建议，保留该类场景下的严格合规检测逻辑；\n2. **重算规则特征权重**：已将检测与复核门控同步微调，确保下一版本评测与现场真实业务标准一致。\n\n你可以继续在会话中「补视频」验证新版本趋势，或在右侧「效果测试」中做定向回归。`;
+      fullText = `已收到你的 **复核结果通知**！我已经记录你标记为「有误」的分析结论及补充原因，并完成了以下纠偏：\n1. **修正 Agent 判定口径**：已调整有争议场景的检测与过滤逻辑；\n2. **重算规则特征权重**：已同步微调检测与复核门控。\n\n你可以重新查看「评测与复核」确认结果，或直接上传一段试跑视频验证修正后的实际报警效果：`;
+      extraToolCallout = {
+        tab: 'test',
+        action: 'upload_trial_video',
+        badge: '试跑准备 · 本地或历史视频',
+        title: '第四步：上传试跑视频验证修正效果',
+        summary: '点击右侧按钮上传本地视频或复用平台历史视频，立即试跑验证纠偏后的报警表现。',
+        ctaLabel: '上传试跑视频',
+      };
     } else if (isAuditNotify) {
-      fullText = `已收到你的 **版本复核结果通知**！本版本的全部 Agent 分析结论均已获得你的确认通过，策略与样本特征已固化至当前版本基线。\n\n若无需继续补充新场景视频，可以直接切换到右侧 **「交付部署」** 导出最终部署包。`;
+      fullText = `已收到你的 **复核结果通知**！全部评测指标与 Agent 分析结论均已确认无误。\n\n接下来可以进行 **实拍视频试跑** 验证现场报警效果，请先点击下方按钮上传一段试跑视频（支持本地文件或平台历史视频）：`;
+      extraToolCallout = {
+        tab: 'test',
+        action: 'upload_trial_video',
+        badge: '试跑准备 · 本地或历史视频',
+        title: '第四步：上传试跑视频验证实际报警效果',
+        summary: '复核已确认无误，请上传本地视频或选取平台历史视频，选择后将立即执行试跑。',
+        ctaLabel: '上传试跑视频',
+      };
     } else if (isReviewBatch && hasWrongInBatch) {
       patchDetails = { confidenceThreshold: 0.82, requireVlmVerify: true };
-      fullText = `已收到你打包发送的 **效果测试确认结果**！结合标记为「准确」的正样本与「误报」归因，我已完成以下针对性调优：\n1. **收紧空间边界与边缘过滤**：针对误报区间自动生成边缘忽略掩码建议（见下方截图），避免区域外/临时周转目标再次触发；\n2. **上调复核门控**：已将检测置信度阈值由 ${taskSnapshot.ruleDetails.confidenceThreshold} 调整至 **0.82**，并强化 VLM 二次复核提示词，同时保留所有已确认准确的高危命中特征。\n\n你可以在右侧点击 **「运行效果测试」** 重新验证优化后的命中率，或继续补充边界口径。`;
-      extraImages = [
-        {
-          id: `img-reply-${Date.now()}`,
-          src: '/frames/alert-intrusion-1.jpg',
-          title: '根据误报确认自动生成的忽略掩码建议',
-          timeLabel: '01:05',
-          caption: '虚线框内为根据误报反馈新增的边缘忽略区域 Mask',
-          bbox: { x: 74.5, y: 25, w: 10.5, h: 27, label: '新增忽略区 Mask', kind: 'ignore' },
-        },
-      ];
+      fullText = `已收到你打包发送的 **试跑确认结果**！结合标记为「准确」的正样本与「误报」归因，我已完成以下针对性调优：\n1. **收紧空间边界与边缘过滤**：针对误报区间优化过滤策略；\n2. **上调复核门控**：已将检测置信度阈值由 ${taskSnapshot.ruleDetails.confidenceThreshold} 调整至 **0.82**，并强化 VLM 二次复核。\n\n你可以点击下方按钮重新上传视频试跑，验证优化后的命中率：`;
+      extraToolCallout = {
+        tab: 'test',
+        action: 'upload_trial_video',
+        badge: '重新试跑验证',
+        title: '上传视频再次试跑验证调优效果',
+        summary: '参数已按误报反馈完成调优，上传本地或历史视频即可重新试跑比对。',
+        ctaLabel: '上传试跑视频',
+      };
     } else if (isReviewBatch) {
-      fullText = `已收到你的 **效果测试确认结果**！本次已确认的报警记录全部准确命中，未发现误报漂移，当前 **Workflow (${taskSnapshot.workflowVersion})** 已满足现场投产精度要求。\n\n你可以直接切换到右侧工作台的 **「交付部署」** 页签导出完整部署压缩包（含编排图 JSON、\`rules.yaml\`、ROI 坐标与复核报告），或继续上传更多时段测试视频扩大回归覆盖。`;
+      fullText = `已收到你的 **试跑确认结果**！本次试跑报警记录全部准确命中，未发现误报漂移，当前巡检方案已满足现场投产精度要求。\n\n现在可以前往 **「交付部署」** 导出离线成果物压缩包：`;
+      extraToolCallout = {
+        tab: 'deploy',
+        badge: '本地离线 ZIP 成果包',
+        title: '第六步：离线部署成果物已打包就绪',
+        summary: '试跑结果已全部确认通过，点击右侧按钮前往「交付部署」一键导出离线成果物。',
+        ctaLabel: '前往交付部署',
+      };
     } else if (dwellMatch) {
       const secs = Math.max(1, Math.min(120, Number(dwellMatch[1])));
       patchDetails = { dwellSeconds: secs };
@@ -1041,13 +1206,11 @@ export const App: React.FC = () => {
     } else if (isExportAsk) {
       fullText = `当前任务的 **Workflow (${taskSnapshot.workflowVersion})** 已全部就绪，包含多节点编排图 JSON、\`rules.yaml\`、ROI 标注坐标与测试报告。你可以直接点击右上角的 **导出 Workflow** 按钮打包下载 \`.zip\` 成果包。`;
     } else if (isAnnotateAsk) {
-      fullText = `如需补充或调整测试视频真值标注，可在右侧切换至 **「效果测试」→「测试素材与真值」** 进行视频框选标注或导入 \`.json\` 真值文件；我也已为你打开「效果测试」工作区。`;
-      setWorkspaceOpen(true);
-      setActiveTab('test');
+      fullText = `已为你开启右侧工作台的 **「标注中心」**，你可以在图片上直接拖拽画出目标框，或在视频播放画面上标注目标并设定出现的时间区间，完成后点击「确认标注并同步给 Agent」即可更新工作流。`;
+      openWorkspaceTab('annotate', targetTaskId);
     } else if (isWorkflowAsk) {
       fullText = `已为你展示当前 **多节点视觉巡检 Workflow (${taskSnapshot.workflowVersion})**，右侧画布正在动态呈现从视频抽帧、目标检测、ROI 空间过滤、VLM 复核到证据推送的完整数据流。`;
-      setWorkspaceOpen(true);
-      setActiveTab('workflow');
+      openWorkspaceTab('workflow', targetTaskId);
     } else {
       fullText = `已记录并同步你的说明：“${userText.slice(0, 60)}${userText.length > 60 ? '...' : ''}”。我已结合当前巡检目标（${taskSnapshot.sceneTag}）和历史标注上下文更新了规则草稿；你可以继续在对话中补充边界条件，或在右侧验证 Workflow 编排与测试结果。`;
     }
@@ -1123,6 +1286,14 @@ export const App: React.FC = () => {
       )
     );
 
+    const extraAnnotationPrompt: ChatMessage['annotationPrompt'] | undefined = isAnnotateAsk
+      ? {
+          title: '在右侧「视频标注」画布调整空间区域',
+          summary: '支持绘制禁入警戒区 ROI、目标示例框与忽略掩码，完成后一键同步更新多节点工作流。',
+          targetLabel: '视频标注',
+        }
+      : undefined;
+
     streamMetaRef.current = {
       taskId: targetTaskId,
       fullText,
@@ -1130,6 +1301,8 @@ export const App: React.FC = () => {
       thinkingSteps: baseThinking,
       patchDetails,
       extraImages,
+      extraAnnotationPrompt,
+      extraToolCallout,
     };
 
     setStreamingReply({
@@ -1184,6 +1357,8 @@ export const App: React.FC = () => {
           thinkingSteps: stepsNow,
           text: meta.fullText,
           images: meta.extraImages,
+          annotationPrompt: meta.extraAnnotationPrompt,
+          toolCallout: meta.extraToolCallout,
         };
 
         setTasks((prev) =>
@@ -1584,16 +1759,22 @@ export const App: React.FC = () => {
     showToast('已批量标记准确', `已将剩余 ${pendingCount} 条待确认报警标记为「对 · 准确」`);
   };
 
-  const handleSubmitReviewToAgent = () => {
-    if (!activeTask?.testRun) return;
+  const handleSubmitReviewToAgent = (extraNote?: string) => {
+    if (!activeTask?.testRun || activeTask.isShowcaseReadOnly) return;
     const run = activeTask.testRun;
     const accurateList = run.alerts.filter((a) => a.feedback === 'accurate');
     const wrongList = run.alerts.filter((a) => a.feedback === 'false_positive');
     const reviewedCount = accurateList.length + wrongList.length;
-    if (reviewedCount === 0) return;
+    if (reviewedCount < run.alerts.length) {
+      showToast(
+        '请先完成全部试跑确认',
+        `还剩 ${run.alerts.length - reviewedCount} 条告警未标记对/错，全部确认后方可发送给 Agent`
+      );
+      return;
+    }
 
     const lines: string[] = [
-      `【效果测试报警确认结果】测试视频「${run.videoName}」已人工确认 ${reviewedCount}/${run.alerts.length} 条报警（对 ${accurateList.length} 条 · 错 ${wrongList.length} 条）：`,
+      `【试跑报警确认结果】试跑视频「${run.videoName}」已全部确认 ${reviewedCount}/${run.alerts.length} 条报警（对 ${accurateList.length} 条 · 错 ${wrongList.length} 条）：`,
     ];
 
     if (accurateList.length > 0) {
@@ -1615,6 +1796,10 @@ export const App: React.FC = () => {
           })
           .join('；')}`
       );
+    }
+
+    if (extraNote && extraNote.trim()) {
+      lines.push(`📝 **补充说明**：${extraNote.trim()}`);
     }
 
     const submittedAt = nowTimeLabel();
@@ -1727,8 +1912,8 @@ export const App: React.FC = () => {
     showToast('已批量确认正确', `已将 ${ver.version} 剩余 ${pendingCount} 条结论标为「对 · 准确」`);
   };
 
-  const handleNotifyAuditToAgent = (versionId: string) => {
-    if (!activeTask) return;
+  const handleNotifyAuditToAgent = (versionId: string, extraNote?: string) => {
+    if (!activeTask || activeTask.isShowcaseReadOnly) return;
     const ver = activeTask.versions?.find((v) => v.id === versionId);
     if (!ver) return;
 
@@ -1738,7 +1923,7 @@ export const App: React.FC = () => {
     if (reviewedCount === 0) return;
 
     const lines: string[] = [
-      `【版本 ${ver.version} 复核结果通知】已完成 ${reviewedCount}/${ver.auditFindings.length} 条 Agent 分析结论的人工复核（对 ${okList.length} 条 · 错 ${wrongList.length} 条）：`,
+      `【最优方案复核结果通知】已完成 ${reviewedCount}/${ver.auditFindings.length} 条 Agent 分析结论的人工复核（对 ${okList.length} 条 · 错 ${wrongList.length} 条）：`,
     ];
 
     if (okList.length > 0) {
@@ -1760,6 +1945,10 @@ export const App: React.FC = () => {
           })
           .join('；')}`
       );
+    }
+
+    if (extraNote && extraNote.trim()) {
+      lines.push(`📝 **补充复核说明**：${extraNote.trim()}`);
     }
 
     const notifiedAt = nowTimeLabel();
@@ -1829,187 +2018,279 @@ export const App: React.FC = () => {
             currentUser={currentUser}
             visibleTasks={visibleTasks}
             onCreateNewTask={(presetId) => {
+              setActiveShowcaseCaseId(null);
               setNewTaskPresetId(presetId ?? null);
               setMainView('new_task');
             }}
+            onOpenShowcaseCase={handleOpenShowcaseCase}
             onSelectTask={handleSelectTask}
           />
         ) : mainView === 'new_task' || !activeTask ? (
           <NewTaskEmptyState
             key={newTaskPresetId ?? 'blank-new-task'}
-            userRole={userRole}
-            onChangeUserRole={handleSwitchRole}
             builtInCategories={builtInCategories}
-            onAddBuiltInCategory={handleAddBuiltInCategory}
+            existingTasks={visibleTasks}
             onCreateTask={handleCreateTask}
             onToast={showToast}
             initialPresetId={newTaskPresetId}
           />
         ) : (
-          <>
-            <ChatPane
-              task={activeTask}
-              userRole={userRole}
-              workspaceOpen={workspaceOpen}
-              streamingReply={streamingReply}
-              queuedMessages={queuedByTask[activeTask.id] ?? []}
-              onToggleWorkspace={() => setWorkspaceOpen((v) => !v)}
-              onOpenWorkspaceTab={(tab) => {
-                setWorkspaceOpen(true);
-                setActiveTab(tab);
-              }}
-              onJumpToAlert={(alertId) => {
-                setWorkspaceOpen(true);
-                setActiveTab('test');
-                setFocusedAlertId(alertId);
-              }}
-              onUpdateRuleOption={handleUpdateRuleOption}
-              onUpdateRuleCustomAnswer={handleUpdateRuleCustomAnswer}
-              onSubmitRuleControl={handleSubmitRuleControl}
-              onReopenRuleControl={handleReopenRuleControl}
-              onAnswerQuickQuestion={handleAnswerQuickQuestion}
-              onSendMessage={handleSendMessage}
-              onStopGeneration={() => handleStopGeneration(false)}
-              onContinueInterrupted={handleContinueInterrupted}
-              onQueueMessage={handleQueueMessage}
-              onSendQueuedNow={handleSendQueuedNow}
-              onRemoveQueued={handleRemoveQueued}
-              onClearQueue={handleClearQueue}
-              onQuickUploadTestVideo={(file) =>
-                runTestSimulation(file.name, URL.createObjectURL(file))
-              }
-            />
+          (() => {
+            const visibleOpenTabs = (openTabsByTask[activeTask.id] ?? []).filter(
+              (t) => !(userRole !== 'admin' && t === 'docs')
+            );
+            const showWorkbench = workspaceOpen && visibleOpenTabs.length > 0;
+            const resolvedTab: WorkspaceTab = visibleOpenTabs.includes(activeTab)
+              ? activeTab
+              : visibleOpenTabs[0] ?? 'workflow';
 
-            {workspaceOpen && (
-              <aside className="workspace-pane" aria-label="智能巡检工作台">
-                <header className="workspace-header">
-                  <div className="workspace-tabs workbench-5-tabs" role="tablist">
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeTab === 'workflow'}
-                      className={`workspace-tab ${activeTab === 'workflow' ? 'active' : ''}`}
-                      onClick={() => setActiveTab('workflow')}
-                    >
-                      <GitBranch size={13} />
-                      <span>工作流</span>
-                    </button>
+            const TAB_META: Record<
+              WorkspaceTab,
+              { label: string; icon: React.ReactNode; count?: number; title?: string }
+            > = {
+              annotate: {
+                label: '标注中心',
+                icon: <Crosshair size={13} />,
+                count: activeTask.annotations.length > 0 ? activeTask.annotations.length : undefined,
+              },
+              workflow: {
+                label: '工作流',
+                icon: <GitBranch size={13} />,
+              },
+              test: {
+                label: '试跑',
+                icon: <PlayCircle size={13} />,
+                count: activeTask.testRun ? activeTask.testRun.alerts.length : undefined,
+              },
+              review: {
+                label: '评测与复核',
+                icon: <ClipboardCheck size={13} />,
+              },
+              deploy: {
+                label: '交付部署',
+                icon: <PackageCheck size={13} />,
+              },
+              docs: {
+                label: '文档记录',
+                icon: <FileClock size={13} />,
+                title: '仅管理员可见',
+              },
+            };
 
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeTab === 'test'}
-                      className={`workspace-tab ${activeTab === 'test' ? 'active' : ''}`}
-                      onClick={() => setActiveTab('test')}
-                    >
-                      <PlayCircle size={13} />
-                      <span>效果测试</span>
-                      {activeTask.testRun && (
-                        <span className="tab-count">{activeTask.testRun.alerts.length}</span>
-                      )}
-                    </button>
+            return (
+              <>
+                <ChatPane
+                  task={activeTask}
+                  userRole={userRole}
+                  workspaceOpen={showWorkbench}
+                  openTabCount={visibleOpenTabs.length}
+                  streamingReply={streamingReply}
+                  queuedMessages={queuedByTask[activeTask.id] ?? []}
+                  onBackToWelcome={() => {
+                    setMainView('welcome');
+                    setActiveShowcaseCaseId(null);
+                  }}
+                  onToggleWorkspace={() => {
+                    if (visibleOpenTabs.length === 0) return;
+                    setWorkspaceOpen((v) => !v);
+                  }}
+                  onOpenWorkspaceTab={(tab, options) => {
+                    if (tab === 'annotate' && options?.annotateMode) {
+                      setAnnotateMode(options.annotateMode);
+                      setAnnotateModeNonce((n) => n + 1);
+                    }
+                    openWorkspaceTab(tab);
+                  }}
+                  onJumpToAlert={(alertId) => {
+                    openWorkspaceTab('test');
+                    setFocusedAlertId(alertId);
+                  }}
+                  onTriggerTrialVideo={(video) => {
+                    runTestSimulation(
+                      video.name,
+                      video.url,
+                      activeTask.testRun?.groundTruths ?? DEFAULT_DEMO_GROUND_TRUTHS,
+                      video.durationSec ?? 80
+                    );
+                  }}
+                  onUpdateRuleOption={handleUpdateRuleOption}
+                  onUpdateRuleCustomAnswer={handleUpdateRuleCustomAnswer}
+                  onSubmitRuleControl={handleSubmitRuleControl}
+                  onReopenRuleControl={handleReopenRuleControl}
+                  onAnswerQuickQuestion={handleAnswerQuickQuestion}
+                  onSendMessage={handleSendMessage}
+                  onStopGeneration={() => handleStopGeneration(false)}
+                  onContinueInterrupted={handleContinueInterrupted}
+                  onQueueMessage={handleQueueMessage}
+                  onSendQueuedNow={handleSendQueuedNow}
+                  onRemoveQueued={handleRemoveQueued}
+                  onClearQueue={handleClearQueue}
+                />
 
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeTab === 'review'}
-                      className={`workspace-tab ${activeTab === 'review' ? 'active' : ''}`}
-                      onClick={() => setActiveTab('review')}
-                    >
-                      <ClipboardCheck size={13} />
-                      <span>测评与复核</span>
-                    </button>
+                {showWorkbench && (
+                  <aside className="workspace-pane" aria-label="智能巡检工作台">
+                    <header className="workspace-header workspace-dynamic-header">
+                      <div className="workspace-tabs workbench-dynamic-tabs" role="tablist">
+                        {visibleOpenTabs.map((tabKey) => {
+                          const meta = TAB_META[tabKey];
+                          const isActive = resolvedTab === tabKey;
+                          return (
+                            <div
+                              key={tabKey}
+                              role="tab"
+                              tabIndex={0}
+                              aria-selected={isActive}
+                              title={meta.title}
+                              className={`workspace-tab closable-tab ${isActive ? 'active' : ''}`}
+                              onClick={() => setActiveTab(tabKey)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setActiveTab(tabKey);
+                                }
+                              }}
+                            >
+                              {meta.icon}
+                              <span>{meta.label}</span>
+                              {typeof meta.count === 'number' && (
+                                <span className="tab-count">{meta.count}</span>
+                              )}
+                              {!activeTask.isShowcaseReadOnly && (
+                                <button
+                                  type="button"
+                                  className="tab-close-btn"
+                                  aria-label={`关闭${meta.label}`}
+                                  title={`关闭${meta.label}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    closeWorkspaceTab(tabKey);
+                                  }}
+                                >
+                                  <X size={11} />
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </header>
 
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeTab === 'deploy'}
-                      className={`workspace-tab ${activeTab === 'deploy' ? 'active' : ''}`}
-                      onClick={() => setActiveTab('deploy')}
-                    >
-                      <PackageCheck size={13} />
-                      <span>交付部署</span>
-                    </button>
-
-                    {userRole === 'admin' && (
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={activeTab === 'docs'}
-                        className={`workspace-tab ${activeTab === 'docs' ? 'active' : ''}`}
-                        onClick={() => setActiveTab('docs')}
-                        title="仅管理员可见"
-                      >
-                        <FileClock size={13} />
-                        <span>文档记录</span>
-                      </button>
+                    {activeTask.isShowcaseReadOnly && (
+                      <div className="readonly-workbench-strip" role="status">
+                        <span>只读案例工作台 · 可切换页签浏览全部演示内容，所有操作已锁定</span>
+                      </div>
                     )}
-                  </div>
-                </header>
 
-                <div className="workspace-body">
-                  {activeTab === 'workflow' && (
-                    <WorkflowCanvas
-                      task={activeTask}
-                      onCompileWorkflow={() => {
-                        updateActiveTask((t) => ({
-                          ...t,
-                          workflowReady: true,
-                          stage: 'pending_confirm',
-                        }));
-                        showToast('工作流已生成', '已开启实时数据流推演展示');
-                      }}
-                    />
-                  )}
+                    <div
+                      className={`workspace-body ${
+                        activeTask.isShowcaseReadOnly ? 'readonly-workbench' : ''
+                      }`}
+                    >
+                      {resolvedTab === 'annotate' && (
+                        <AnnotationWorkspace
+                          task={activeTask}
+                          initialMode={annotateMode}
+                          modeTriggerNonce={annotateModeNonce}
+                          onSelectFrame={(frameId) =>
+                            updateActiveTask((t) => ({ ...t, activeFrameId: frameId }))
+                          }
+                          onAddAnnotation={(box) =>
+                            updateActiveTask((t) => ({
+                              ...t,
+                              annotations: [...t.annotations, box],
+                            }))
+                          }
+                          onUpdateAnnotationLabel={(id, label) =>
+                            updateActiveTask((t) => ({
+                              ...t,
+                              annotations: t.annotations.map((a) =>
+                                a.id === id ? { ...a, label } : a
+                              ),
+                            }))
+                          }
+                          onDeleteAnnotation={(id) =>
+                            updateActiveTask((t) => ({
+                              ...t,
+                              annotations: t.annotations.filter((a) => a.id !== id),
+                            }))
+                          }
+                          onUndoAnnotation={() =>
+                            updateActiveTask((t) => ({
+                              ...t,
+                              annotations: t.annotations.slice(0, -1),
+                            }))
+                          }
+                          onConfirmAnnotations={handleConfirmAnnotations}
+                        />
+                      )}
 
-                  {activeTab === 'test' && (
-                    <TestResultsWorkspace
-                      task={activeTask}
-                      focusedAlertId={focusedAlertId}
-                      isTesting={isTesting}
-                      testProgress={testProgress}
-                      testStageText={testStageText}
-                      onUpdateTestMedia={handleUpdateTestMedia}
-                      onRunConfiguredTest={handleRunConfiguredTest}
-                      onSelectAlert={(alertId) => setFocusedAlertId(alertId)}
-                      onSetAlertVerdict={handleSetAlertVerdict}
-                      onMarkAllAccurate={handleMarkAllAccurate}
-                      onSubmitReviewToAgent={handleSubmitReviewToAgent}
-                      onToast={showToast}
-                    />
-                  )}
+                      {resolvedTab === 'workflow' && (
+                        <WorkflowCanvas
+                          task={activeTask}
+                          onCompileWorkflow={() => {
+                            updateActiveTask((t) => ({
+                              ...t,
+                              workflowReady: true,
+                              stage: 'pending_confirm',
+                            }));
+                            showToast('工作流已生成', '已开启实时数据流推演展示');
+                          }}
+                        />
+                      )}
 
-                  {activeTab === 'review' && (
-                    <EvaluationReviewWorkspace
-                      task={activeTask}
-                      isReanalyzing={isReanalyzing}
-                      reanalyzeStageText={reanalyzeStageText}
-                      reanalyzeProgress={reanalyzeProgress}
-                      onReanalyzeVersion={handleReanalyzeVersion}
-                      onSetFindingVerdict={handleSetFindingVerdict}
-                      onMarkAllFindingsAccurate={handleMarkAllFindingsAccurate}
-                      onNotifyAuditToAgent={handleNotifyAuditToAgent}
-                    />
-                  )}
+                      {resolvedTab === 'test' && (
+                        <TestResultsWorkspace
+                          task={activeTask}
+                          focusedAlertId={focusedAlertId}
+                          isTesting={isTesting}
+                          testProgress={testProgress}
+                          testStageText={testStageText}
+                          onUpdateTestMedia={handleUpdateTestMedia}
+                          onRunConfiguredTest={handleRunConfiguredTest}
+                          onSelectAlert={(alertId) => setFocusedAlertId(alertId)}
+                          onSetAlertVerdict={handleSetAlertVerdict}
+                          onMarkAllAccurate={handleMarkAllAccurate}
+                          onSubmitReviewToAgent={handleSubmitReviewToAgent}
+                          onToast={showToast}
+                          readOnly={Boolean(activeTask.isShowcaseReadOnly)}
+                        />
+                      )}
 
-                  {activeTab === 'deploy' && (
-                    <DeployWorkspace
-                      task={activeTask}
-                      onToast={showToast}
-                    />
-                  )}
+                      {resolvedTab === 'review' && (
+                        <EvaluationReviewWorkspace
+                          task={activeTask}
+                          isReanalyzing={isReanalyzing}
+                          reanalyzeStageText={reanalyzeStageText}
+                          reanalyzeProgress={reanalyzeProgress}
+                          onReanalyzeVersion={handleReanalyzeVersion}
+                          onSetFindingVerdict={handleSetFindingVerdict}
+                          onMarkAllFindingsAccurate={handleMarkAllFindingsAccurate}
+                          onNotifyAuditToAgent={handleNotifyAuditToAgent}
+                          readOnly={Boolean(activeTask.isShowcaseReadOnly)}
+                        />
+                      )}
 
-                  {activeTab === 'docs' && userRole === 'admin' && (
-                    <AgentLogsWorkspace
-                      task={activeTask}
-                      userRole={userRole}
-                      onToast={showToast}
-                    />
-                  )}
-                </div>
-              </aside>
-            )}
-          </>
+                      {resolvedTab === 'deploy' && (
+                        <DeployWorkspace
+                          task={activeTask}
+                          onToast={showToast}
+                          readOnly={Boolean(activeTask.isShowcaseReadOnly)}
+                        />
+                      )}
+
+                      {resolvedTab === 'docs' && userRole === 'admin' && (
+                        <AgentLogsWorkspace
+                          task={activeTask}
+                          userRole={userRole}
+                          onToast={showToast}
+                        />
+                      )}
+                    </div>
+                  </aside>
+                )}
+              </>
+            );
+          })()
         )}
       </div>
 

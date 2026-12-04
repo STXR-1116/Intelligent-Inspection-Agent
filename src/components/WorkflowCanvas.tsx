@@ -3,7 +3,6 @@ import {
   ZoomIn,
   ZoomOut,
   RotateCcw,
-  Code2,
   GitBranch,
   Play,
   Pause,
@@ -18,7 +17,7 @@ import {
   Activity,
 } from 'lucide-react';
 import type { TaskItem, WorkflowNode } from '../types';
-import { buildRulesYaml, buildWorkflowGraph } from '../utils/zipExport';
+import { buildWorkflowGraph } from '../utils/zipExport';
 
 interface WorkflowCanvasProps {
   task: TaskItem;
@@ -118,7 +117,6 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
   task,
   onCompileWorkflow,
 }) => {
-  const [viewMode, setViewMode] = useState<'graph' | 'yaml' | 'json'>('graph');
   const [zoom, setZoom] = useState<number>(1);
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [speed, setSpeed] = useState<1 | 2>(1);
@@ -142,7 +140,7 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
     const ro = new ResizeObserver(updateFit);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [viewMode, task.workflowReady]);
+  }, [task.workflowReady]);
 
   const effectiveScale = Number((fitScale * zoom).toFixed(3));
 
@@ -160,7 +158,7 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
 
   // Live animated pipeline simulation loop (pausable!)
   useEffect(() => {
-    if (!task.workflowReady || !isPlaying || viewMode !== 'graph') return;
+    if (!task.workflowReady || !isPlaying) return;
     const stepMs = speed === 2 ? 780 : 1450;
     const timer = window.setInterval(() => {
       setPhaseIdx((prev) => {
@@ -172,7 +170,7 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
       });
     }, stepMs);
     return () => window.clearInterval(timer);
-  }, [task.workflowReady, isPlaying, speed, viewMode]);
+  }, [task.workflowReady, isPlaying, speed]);
 
   const currentPhase = PIPELINE_PHASES[phaseIdx];
 
@@ -194,23 +192,6 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
         .map((e) => e.id)
     );
   }, [hoveredNodeId, edges]);
-
-  const yamlPreview = useMemo(() => buildRulesYaml(task), [task]);
-  const jsonPreview = useMemo(
-    () =>
-      JSON.stringify(
-        {
-          version: task.workflowVersion,
-          ruleParameters: task.ruleDetails,
-          annotationsCount: task.annotations.length,
-          nodes: nodes.map(({ id, step, title, params }) => ({ id, step, title, params })),
-          edges,
-        },
-        null,
-        2
-      ),
-    [task, nodes, edges]
-  );
 
   if (!task.workflowReady) {
     return (
@@ -237,103 +218,78 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
     <div className="wf-showcase-root">
       {/* Top Showcase Toolbar (Pure Display & Animation Playback Controls) */}
       <div className="toolbar-strip">
-        <div className="tool-group" role="tablist" aria-label="工作流展示视图">
-          <button
-            type="button"
-            className={`draw-tool-btn ${viewMode === 'graph' ? 'active' : ''}`}
-            onClick={() => setViewMode('graph')}
-          >
-            <GitBranch size={13} />
-            <span>动态编排图</span>
-          </button>
-          <button
-            type="button"
-            className={`draw-tool-btn ${viewMode === 'yaml' ? 'active' : ''}`}
-            onClick={() => setViewMode('yaml')}
-          >
-            <Code2 size={13} />
-            <span>rules.yaml</span>
-          </button>
-          <button
-            type="button"
-            className={`draw-tool-btn ${viewMode === 'json' ? 'active' : ''}`}
-            onClick={() => setViewMode('json')}
-          >
-            <Code2 size={13} />
-            <span>workflow.json</span>
-          </button>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 600, color: 'var(--ink-primary)' }}>
+          <GitBranch size={14} style={{ color: 'var(--accent)' }} />
+          <span>动态编排图</span>
         </div>
 
-        {viewMode === 'graph' && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <div className="tool-group" aria-label="数据流推演动画控制">
-              <button
-                type="button"
-                className={`draw-tool-btn ${isPlaying ? 'active' : ''}`}
-                onClick={() => setIsPlaying((v) => !v)}
-                title={isPlaying ? '暂停数据流推演动画' : '播放数据流推演动画'}
-              >
-                {isPlaying ? <Pause size={12} /> : <Play size={12} />}
-                <span>{isPlaying ? '暂停推演' : '播放推演'}</span>
-              </button>
-              <button
-                type="button"
-                className="draw-tool-btn"
-                onClick={() => setSpeed((s) => (s === 1 ? 2 : 1))}
-                title="切换推演速率"
-              >
-                <span className="coord-mono" style={{ color: 'inherit' }}>
-                  {speed}x
-                </span>
-              </button>
-              <button
-                type="button"
-                className="draw-tool-btn"
-                onClick={() => {
-                  setPhaseIdx(0);
-                  setReplayKey((k) => k + 1);
-                  setIsPlaying(true);
-                }}
-                title="重播入场与全链路推演"
-                aria-label="重播动画"
-              >
-                <RotateCcw size={12} />
-              </button>
-            </div>
-
-            <div className="tool-group" aria-label="画布缩放">
-              <button
-                type="button"
-                className="draw-tool-btn"
-                onClick={() => setZoom((z) => Math.max(0.65, Number((z - 0.1).toFixed(2))))}
-                aria-label="缩小画布"
-              >
-                <ZoomOut size={13} />
-              </button>
-              <span className="coord-mono" style={{ padding: '0 4px' }}>
-                {Math.round(zoom * 100)}%
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <div className="tool-group" aria-label="数据流推演动画控制">
+            <button
+              type="button"
+              className={`draw-tool-btn ${isPlaying ? 'active' : ''}`}
+              onClick={() => setIsPlaying((v) => !v)}
+              title={isPlaying ? '暂停数据流推演动画' : '播放数据流推演动画'}
+            >
+              {isPlaying ? <Pause size={12} /> : <Play size={12} />}
+              <span>{isPlaying ? '暂停推演' : '播放推演'}</span>
+            </button>
+            <button
+              type="button"
+              className="draw-tool-btn"
+              onClick={() => setSpeed((s) => (s === 1 ? 2 : 1))}
+              title="切换推演速率"
+            >
+              <span className="coord-mono" style={{ color: 'inherit' }}>
+                {speed}x
               </span>
-              <button
-                type="button"
-                className="draw-tool-btn"
-                onClick={() => setZoom((z) => Math.min(1.15, Number((z + 0.1).toFixed(2))))}
-                aria-label="放大画布"
-              >
-                <ZoomIn size={13} />
-              </button>
-            </div>
+            </button>
+            <button
+              type="button"
+              className="draw-tool-btn"
+              onClick={() => {
+                setPhaseIdx(0);
+                setReplayKey((k) => k + 1);
+                setIsPlaying(true);
+              }}
+              title="重播入场与全链路推演"
+              aria-label="重播动画"
+            >
+              <RotateCcw size={12} />
+            </button>
           </div>
-        )}
+
+          <div className="tool-group" aria-label="画布缩放">
+            <button
+              type="button"
+              className="draw-tool-btn"
+              onClick={() => setZoom((z) => Math.max(0.65, Number((z - 0.1).toFixed(2))))}
+              aria-label="缩小画布"
+            >
+              <ZoomOut size={13} />
+            </button>
+            <span className="coord-mono" style={{ padding: '0 4px' }}>
+              {Math.round(zoom * 100)}%
+            </span>
+            <button
+              type="button"
+              className="draw-tool-btn"
+              onClick={() => setZoom((z) => Math.min(1.15, Number((z + 0.1).toFixed(2))))}
+              aria-label="放大画布"
+            >
+              <ZoomIn size={13} />
+            </button>
+          </div>
+        </div>
       </div>
 
-      {/* Main Animated Canvas or Read-Only Code Showcase */}
-      {viewMode === 'graph' ? (
-        <div className="workflow-canvas-frame wf-showcase-canvas">
+      {/* Main Animated Canvas */}
+      <div className="workflow-canvas-frame wf-showcase-canvas">
           {/* Top-left subtle version pill & live frame ticker */}
           <div className="wf-canvas-overlay-meta">
             <span className="wf-version-badge">
               <span className={`wf-live-dot ${isPlaying ? 'running' : ''}`} />
-              <span>Workflow {task.workflowVersion} · 多节点只读编排视图</span>
+              <span>多节点只读编排视图</span>
             </span>
             <span className="coord-mono wf-frame-badge">FRAME #{frameCounter}</span>
           </div>
@@ -589,11 +545,6 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
             </div>
           </div>
         </div>
-      ) : (
-        <pre className="code-block wf-code-full">
-          {viewMode === 'yaml' ? yamlPreview : jsonPreview}
-        </pre>
-      )}
     </div>
   );
 };

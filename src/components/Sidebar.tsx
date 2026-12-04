@@ -63,7 +63,6 @@ const GROUP_OPTIONS: Array<{
   icon: React.ComponentType<{ size?: number | string }>;
 }> = [
   { value: 'createdAt', label: '按创建时间', shortLabel: '创建时间', icon: Clock },
-  { value: 'category', label: '按业务类别', shortLabel: '业务类别', icon: Tag },
   { value: 'status', label: '按任务状态', shortLabel: '任务状态', icon: Activity },
   { value: 'creator', label: '按创建者', shortLabel: '创建者', icon: Users },
 ];
@@ -317,7 +316,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="搜索任务、类别、状态..."
+                placeholder="搜索任务名称、状态..."
                 aria-label="模糊搜索任务列表"
               />
               {query && (
@@ -435,16 +434,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           groupBy === 'createdAt'
                             ? currentUser.role === 'admin'
                               ? task.creatorName
-                              : task.sceneTag
+                              : task.updatedAt
                             : groupBy === 'creator'
                               ? task.updatedAt
-                              : groupBy === 'status'
-                                ? currentUser.role === 'admin'
-                                  ? `${task.creatorName} · ${task.sceneTag}`
-                                  : task.sceneTag
-                                : currentUser.role === 'admin'
-                                  ? `${task.creatorName} · ${task.updatedAt}`
-                                  : task.updatedAt;
+                              : currentUser.role === 'admin'
+                                ? `${task.creatorName} · ${task.updatedAt}`
+                                : task.updatedAt;
 
                         return (
                           <div
@@ -543,7 +538,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </div>
                 <div style={{ fontSize: 11.5, color: 'var(--ink-muted)', marginTop: 4 }}>
                   {query.trim()
-                    ? '支持模糊匹配任务名、业务类别、状态或创建者'
+                    ? '支持模糊匹配任务名、状态或创建者'
                     : '点击上方「新建任务」创建你的第一个规则任务'}
                 </div>
                 {query.trim() && (
